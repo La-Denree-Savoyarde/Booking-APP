@@ -1,0 +1,10 @@
+{
+  "name": "booking-app",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "pnpm --filter @booking/pwa dev",
+    "build": "pnpm --filter @booking/pwa build",
+    "preview": "pnpm --filter @booking/pwa preview"
+  }
+}
