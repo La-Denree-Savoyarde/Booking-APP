@@ -11,5 +11,7 @@ export function summarizeService(reservations: readonly Reservation[]) {
     .filter(reservation => reservation.status === 'confirmed')
     .reduce((total, reservation) => total + reservation.guests, 0)
 
-  return { pending, committedCovers }
+  const heldCovers = pending.reduce((total, reservation) => total + reservation.guests, 0)
+
+  return { pending, committedCovers, heldCovers }
 }

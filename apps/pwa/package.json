@@ -11,7 +11,8 @@
     "@booking/business": "workspace:*",
     "@ionic/vue": "^8.0.0",
     "ionicons": "^7.0.0",
-    "vue": "^3.5.0"
+    "vue": "^3.5.0",
+    "vue-router": "^4.5.0"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.0",

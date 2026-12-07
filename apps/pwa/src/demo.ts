@@ -1,14 +1,35 @@
 import type { Reservation } from '@booking/business'
 
-// Journée de démonstration reprise de Service.html.
+export const demoServiceTimes = ['12:00', '13:30']
+
+// Groupes de la maquette, répartis sur les deux services pour la démonstration.
 export const demoService = {
+  day: '2027-01-16',
   date: 'Samedi 16 janvier 2027',
-  capacity: 20,
   reservations: [
-    { guest: 'Camille D.', guests: 4, time: '19:00', status: 'pending' },
-    { guest: 'Alex M.', guests: 2, time: '19:15', status: 'confirmed' },
-    { guest: 'Lou B.', guests: 6, time: '19:30', status: 'confirmed' },
-    { guest: 'Noa R.', guests: 3, time: '20:00', status: 'pending' },
-    { guest: 'Sam P.', guests: 4, time: '20:15', status: 'confirmed' },
-  ] satisfies Reservation[],
+    { id: 'camille', guest: 'Camille D.', guests: 4, time: '12:00', status: 'pending', source: 'Site' },
+    { id: 'alex', guest: 'Alex M.', guests: 2, time: '12:00', status: 'confirmed', source: 'Site', table: 'S01' },
+    { id: 'lou', guest: 'Lou B.', guests: 6, time: '12:00', status: 'confirmed', source: 'Téléphone', table: 'S04' },
+    { id: 'noa', guest: 'Noa R.', guests: 3, time: '13:30', status: 'pending', source: 'Site' },
+    { id: 'sam', guest: 'Sam P.', guests: 4, time: '13:30', status: 'confirmed', source: 'Site', table: 'S02' },
+  ] satisfies DemoReservation[],
 }
+
+type DemoReservation = Reservation & {
+  id: string
+  source: 'Site' | 'Téléphone'
+  table?: string
+}
+
+export const demoReservations: (DemoReservation & { day: string })[] = [
+  ...demoService.reservations.map(reservation => ({ ...reservation, day: demoService.day })),
+  {
+    id: 'charlie',
+    day: '2027-01-17',
+    guest: 'Charlie V.',
+    guests: 2,
+    time: '12:00',
+    status: 'pending',
+    source: 'Site',
+  },
+]
