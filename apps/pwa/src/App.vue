@@ -4,13 +4,21 @@ import { nextTick, ref } from 'vue'
 import { summarizeService } from '@booking/business'
 import { demoService, demoServiceTimes } from './demo'
 import ReservationCalendar from './ReservationCalendar.vue'
+import MenuAdmin from './MenuAdmin.vue'
+import ScheduleAdmin from './ScheduleAdmin.vue'
 
 const { pending, committedCovers, heldCovers } = summarizeService(demoService.reservations)
 const services = demoServiceTimes.map(time => ({
   time,
   ...summarizeService(demoService.reservations.filter(reservation => reservation.time === time)),
 }))
-const view = ref<'dashboard' | 'calendar'>('dashboard')
+const views = {
+  dashboard: 'Vue d’ensemble',
+  calendar: 'Réservations',
+  menu: 'Carte',
+  schedule: 'Horaires et saisons',
+}
+const view = ref<keyof typeof views>('dashboard')
 const day = ref(demoService.day)
 const filter = ref<'all' | 'pending' | 'confirmed'>('all')
 const heading = ref<HTMLHeadingElement>()
@@ -36,20 +44,26 @@ function openPendingRequests() {
           <div class="inner">
             <span class="monogram" aria-hidden="true">LD</span>
             <strong>La Denrée Savoyarde</strong>
-            <span class="label">Données fictives</span>
+            <span v-if="view === 'dashboard' || view === 'calendar'" class="label">Données fictives</span>
           </div>
         </header>
 
         <nav class="inner navigation" aria-label="Navigation du panel">
-          <button type="button" :aria-current="view === 'dashboard' ? 'page' : undefined" @click="navigate('dashboard')">Vue d’ensemble</button>
-          <button type="button" :aria-current="view === 'calendar' ? 'page' : undefined" @click="navigate('calendar')">Réservations</button>
+          <button
+            v-for="(label, id) in views" :key="id" type="button"
+            :aria-current="view === id ? 'page' : undefined" @click="navigate(id)"
+          >{{ label }}</button>
         </nav>
 
         <main class="inner">
           <p v-if="view === 'dashboard'" class="date">{{ demoService.date }}</p>
-          <h1 ref="heading" tabindex="-1">{{ view === 'dashboard' ? 'Vue d’ensemble' : 'Réservations' }}</h1>
+          <h1 ref="heading" tabindex="-1">{{ views[view] }}</h1>
           <ReservationCalendar v-if="view === 'calendar'" v-model:day="day" v-model:filter="filter" />
-          <template v-else>
+          <MenuAdmin v-else-if="view === 'menu'" />
+          <KeepAlive>
+            <ScheduleAdmin v-if="view === 'schedule'" />
+          </KeepAlive>
+          <template v-if="view === 'dashboard'">
           <dl class="stats" aria-label="Indicateurs du service">
             <div><dt>À valider</dt><dd>{{ pending.length }}</dd></div>
             <div><dt>Couverts confirmés</dt><dd>{{ committedCovers }}</dd></div>
