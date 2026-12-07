@@ -6,6 +6,7 @@ import { demoService, demoServiceTimes } from './demo'
 import ReservationCalendar from './ReservationCalendar.vue'
 import MenuAdmin from './MenuAdmin.vue'
 import ScheduleAdmin from './ScheduleAdmin.vue'
+import LoginAdmin from './LoginAdmin.vue'
 
 const { pending, committedCovers, heldCovers } = summarizeService(demoService.reservations)
 const services = demoServiceTimes.map(time => ({
@@ -17,6 +18,7 @@ const views = {
   calendar: 'Réservations',
   menu: 'Carte',
   schedule: 'Horaires et saisons',
+  login: 'Connexion',
 }
 const view = ref<keyof typeof views>('dashboard')
 const day = ref(demoService.day)
@@ -60,6 +62,7 @@ function openPendingRequests() {
           <h1 ref="heading" tabindex="-1">{{ views[view] }}</h1>
           <ReservationCalendar v-if="view === 'calendar'" v-model:day="day" v-model:filter="filter" />
           <MenuAdmin v-else-if="view === 'menu'" />
+          <LoginAdmin v-else-if="view === 'login'" />
           <KeepAlive>
             <ScheduleAdmin v-if="view === 'schedule'" />
           </KeepAlive>
