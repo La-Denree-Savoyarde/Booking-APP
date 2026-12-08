@@ -232,6 +232,10 @@ onUnmounted(() => {
 <style>
 ion-content { --background: #eaf0ea; --color: #173831; }
 .service-shell {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   --paper: #fff;
   --bg: #f6f6ef;
   --ink: #173831;
@@ -254,23 +258,36 @@ ion-content { --background: #eaf0ea; --color: #173831; }
 .service-shell h2 { font-size: 21px; }
 .service-shell :focus-visible { outline: 3px solid #a75c15; outline-offset: 2px; }
 .service-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 12px 16px;
+  padding: calc(12px + var(--safe-top)) calc(16px + var(--safe-right)) 12px calc(16px + var(--safe-left));
   background: #103e36;
   color: white;
   font: 19px Georgia, serif;
 }
 .service-header > strong { font-weight: 400; }
 .monogram { font: italic 20px Georgia, serif; padding: 5px; border: 1px solid #e7c590; border-radius: 50%; color: #f5d4a1; }
-.service-main { flex: 1; padding: 16px; }
+.service-main { flex: 1; padding: 16px calc(16px + var(--safe-right)) 16px calc(16px + var(--safe-left)); }
+.service-main:last-child { padding-bottom: calc(16px + var(--safe-bottom)); }
+.service-shell .service-main dialog {
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 24px);
+  max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 16px);
+  margin: auto;
+  left: var(--safe-left);
+  right: var(--safe-right);
+  top: var(--safe-top);
+  bottom: var(--safe-bottom);
+}
 .service-nav {
   position: sticky;
   z-index: 2;
   bottom: 0;
   display: flex;
-  padding: 6px 6px max(6px, env(safe-area-inset-bottom));
+  padding: 6px calc(6px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(6px + var(--safe-left));
   background: var(--paper);
   border-top: 1px solid var(--line);
 }
