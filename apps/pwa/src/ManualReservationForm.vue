@@ -1,78 +1,138 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onDeactivated, ref } from 'vue'
+import AppIcon from './AppIcon.vue'
+import { decisions, sources, statusLabels, type Reservation, type ReservationStatus } from './reservationDemo'
 
-defineProps<{ services: readonly string[] }>()
-
+const props = defineProps<{ readOnly: boolean }>()
+const emit = defineEmits<{ save: [Reservation] }>()
 const dialog = ref<HTMLDialogElement>()
-const confirmationUnavailable = ref(false)
-const source = ref('')
-const guest = ref('')
-const day = ref('')
-const service = ref('')
-const guests = ref<number | ''>('')
+const form = ref<HTMLFormElement>()
+const draft = ref<Reservation>()
+const decision = ref<ReservationStatus>()
+const decisionLabels: Record<ReservationStatus, string> = {
+  confirmed: 'Confirmer la demande',
+  rejected: 'Refuser la demande',
+  seated: 'Le groupe est installé',
+  completed: 'Service terminé',
+  cancelled: 'Annuler la réservation',
+  pending: statusLabels.pending,
+}
+const title = computed(() => decision.value ? 'Confirmer la décision' : draft.value?.id ? 'Fiche de réservation' : 'Nouvelle réservation')
 
-function open(selectedDay: string, selectedService: string) {
-  confirmationUnavailable.value = false
-  source.value = ''
-  guest.value = ''
-  day.value = selectedDay
-  service.value = selectedService
-  guests.value = ''
+function open(reservation: Reservation) {
+  draft.value = { ...reservation }
+  decision.value = undefined
   dialog.value?.showModal()
 }
 
-function confirm() {
-  confirmationUnavailable.value = true
+function close() {
+  dialog.value?.close()
 }
 
+function save(status = draft.value?.status) {
+  if (props.readOnly || !draft.value || !status) return
+  const name = draft.value.name.trim()
+  const party = Number(draft.value.party)
+  if (!name || !Number.isSafeInteger(party) || party < 1) return
+  emit('save', { ...draft.value, name, party, status })
+  close()
+}
+
+function changeStatus(next: ReservationStatus) {
+  if (!draft.value || !decisions[draft.value.status].includes(next) || !form.value?.reportValidity()) return
+  if (next === 'rejected' || next === 'cancelled') {
+    decision.value = next
+    return
+  }
+  save(next)
+}
+
+onDeactivated(close)
 defineExpose({ open })
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="manual-title">
-    <h2 id="manual-title">Nouvelle réservation</h2>
-    <form @submit.prevent="confirm">
-      <p>Utilisez des données fictives pour essayer le formulaire.</p>
-      <label>Origine
-        <select v-model="source" required>
-          <option value="" disabled>Choisir une origine</option>
-          <option>Téléphone</option>
-          <option>Passage</option>
-        </select>
-      </label>
-      <label>Nom <input v-model.trim="guest" type="text" required pattern=".*\S.*" /></label>
-      <div class="fields">
-        <label>Date <input v-model="day" type="date" required min="0001-01-01" max="9999-12-31" /></label>
-        <label>Service
-          <select v-model="service" required>
-            <option value="" disabled>Choisir un service</option>
-            <option v-for="time in services" :key="time" :value="time">{{ time }}</option>
-          </select>
-        </label>
-        <label>Nombre de personnes <input v-model.number="guests" type="number" inputmode="numeric" min="1" step="1" required /></label>
-      </div>
-      <p v-if="confirmationUnavailable" role="alert">
-        Confirmation indisponible dans la démo. Le serveur doit valider la réservation et attribuer une table.
-      </p>
-      <div class="actions">
-        <button class="primary" type="submit">Confirmer la réservation</button>
-        <button type="button" @click="dialog?.close()">Fermer</button>
-      </div>
-    </form>
+  <dialog ref="dialog" aria-labelledby="reservation-title">
+    <header class="bar">
+      <h2 id="reservation-title">{{ title }}</h2>
+      <button class="flat" type="button" aria-label="Fermer" @click="close"><AppIcon name="x" /></button>
+    </header>
+    <template v-if="draft">
+      <template v-if="decision">
+        <p>{{ draft.name }} · {{ draft.date }} · {{ draft.time }}</p>
+        <p>Nouvel état · {{ statusLabels[decision] }}</p>
+        <button class="wide primary" type="button" @click="save(decision)">Valider dans la démo</button>
+        <button class="wide" type="button" @click="decision = undefined">Retour à la fiche</button>
+      </template>
+      <template v-else>
+        <small>{{ draft.id ? statusLabels[draft.status] : 'Ajout manuel' }} · Démonstration</small>
+        <dl v-if="readOnly" class="profile">
+          <div><dt>Nom</dt><dd>{{ draft.name }}</dd></div>
+          <div><dt>Contact</dt><dd>{{ draft.contact || 'Aucun contact' }}</dd></div>
+          <div><dt>Date et heure</dt><dd>{{ draft.date }} · {{ draft.time }}</dd></div>
+          <div><dt>Couverts</dt><dd>{{ draft.party }}</dd></div>
+          <div><dt>Table</dt><dd>{{ draft.table || 'Sans table' }}</dd></div>
+          <div><dt>Origine</dt><dd>{{ draft.source }}</dd></div>
+        </dl>
+        <form v-else ref="form" @submit.prevent="save()">
+          <label>Nom <input v-model="draft.name" type="text" pattern=".*\S.*" required /></label>
+          <label>Contact <input v-model.trim="draft.contact" type="text" placeholder="Téléphone, e-mail ou autre indication" /></label>
+          <label>Date <input v-model="draft.date" type="date" min="0001-01-01" max="9999-12-31" required /></label>
+          <div class="fields">
+            <label>Heure <input v-model="draft.time" type="time" required /></label>
+            <label>Couverts <input v-model.number="draft.party" type="number" min="1" step="1" inputmode="numeric" required /></label>
+          </div>
+          <label>Table (facultative) <input v-model.trim="draft.table" type="text" /></label>
+          <label>Origine
+            <select v-model="draft.source">
+              <option v-for="source in sources" :key="source">{{ source }}</option>
+            </select>
+          </label>
+          <button v-for="next in draft.id ? decisions[draft.status] : []" :key="next"
+            class="wide" :class="{ danger: next === 'cancelled' || next === 'rejected' }" type="button"
+            @click="changeStatus(next)">{{ decisionLabels[next] }}</button>
+          <button class="wide primary" type="submit">{{ draft.id ? 'Enregistrer les modifications' : 'Ajouter et confirmer' }}</button>
+        </form>
+      </template>
+    </template>
   </dialog>
 </template>
 
 <style scoped>
-dialog { width: min(32rem, calc(100% - 1.5rem)); max-height: 90dvh; padding: 1.2rem; border: 1px solid #dae3e2; border-radius: 1rem; color: #152e35; background: white; }
-dialog::backdrop { background: #132f3999; }
-h2 { margin-top: 0; }
-label { display: grid; gap: .25rem; margin-bottom: .75rem; font-size: .875rem; font-weight: 600; }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .5rem; }
-button, input, select { min-height: 44px; border: 1px solid #aabfbd; border-radius: .55rem; padding: .45rem .6rem; background: white; color: inherit; font-size: 1rem; }
-input, select { width: 100%; min-width: 0; }
-button { cursor: pointer; }
-.primary { background: #006961; color: white; border-color: #006961; }
-.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-[role="alert"] { color: #8a321e; }
-:focus-visible { outline: 3px solid #a75c15; outline-offset: 2px; }
+dialog {
+  width: min(calc(100% - 24px), 400px);
+  max-height: 90dvh;
+  border: 0;
+  border-radius: 22px;
+  padding: 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  color: var(--ink);
+}
+dialog::backdrop { background: #071f1ac0; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+small { display: block; color: var(--soft); }
+label { display: block; margin-block: 12px; font-weight: 550; }
+:where(button, input, select) {
+  min-height: 44px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+}
+button { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.flat { border: 0; padding: 8px; min-width: 44px; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fields label { margin-block: 0; }
+input, select { display: block; width: 100%; margin-top: 4px; font-size: 16px; font-weight: 400; }
+.wide { width: 100%; margin-top: 8px; font-weight: 550; }
+.primary { background: var(--pine); color: white; border-color: transparent; }
+.danger { color: #a13628; }
+.profile div { display: grid; gap: 2px; margin-block: 10px; }
+.profile dt { color: var(--soft); font-size: 13px; }
+.profile dd { margin: 0; }
 </style>

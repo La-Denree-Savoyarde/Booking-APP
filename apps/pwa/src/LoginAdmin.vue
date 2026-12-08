@@ -3,24 +3,24 @@ import { ref, watch } from 'vue'
 
 const props = withDefaults(defineProps<{
   step?: 'credentials' | 'second-factor'
-  available?: boolean
   submitting?: boolean
+  error?: string
 }>(), {
   step: 'credentials',
-  available: false,
   submitting: false,
 })
 
 const emit = defineEmits<{
   credentials: [value: { username: string; password: string }]
   verify: [code: string]
+  cancel: []
 }>()
 
 const heading = ref<HTMLHeadingElement>()
 watch(() => props.step, () => heading.value?.focus(), { flush: 'post' })
 
 function submit(event: SubmitEvent) {
-  if (!props.available || props.submitting || !(event.currentTarget instanceof HTMLFormElement)) return
+  if (props.submitting || !(event.currentTarget instanceof HTMLFormElement)) return
   const fields = new FormData(event.currentTarget)
 
   if (props.step === 'second-factor') {
@@ -40,12 +40,12 @@ function submit(event: SubmitEvent) {
     <h2 id="login-title" ref="heading" tabindex="-1">
       {{ step === 'second-factor' ? 'Double authentification' : 'Accès à l’équipe' }}
     </h2>
-    <p v-if="!available" id="login-status" class="notice" role="status">La connexion est indisponible tant que le service d’authentification n’est pas relié.</p>
+    <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <form :key="step" @submit.prevent="submit">
-      <fieldset class="credentials" :aria-describedby="available ? undefined : 'login-status'" :disabled="!available || submitting">
+      <fieldset class="credentials" :disabled="submitting">
         <template v-if="step === 'credentials'">
           <label>Identifiant
-            <input type="text" name="username" autocomplete="username" required />
+            <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required />
           </label>
           <label>Mot de passe
             <input type="password" name="password" autocomplete="current-password" required />
@@ -54,9 +54,10 @@ function submit(event: SubmitEvent) {
         </template>
         <template v-else>
           <label>Code de vérification
-            <input type="text" name="code" autocomplete="one-time-code" required />
+            <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required />
           </label>
           <button type="submit">Vérifier le code</button>
+          <button class="cancel" type="button" @click="emit('cancel')">Revenir à la connexion</button>
         </template>
       </fieldset>
     </form>
@@ -70,6 +71,7 @@ fieldset { min-inline-size: 0; padding: 0; border: 0; margin: 0; }
 .notice { padding: .7rem .85rem; background: #ffebc7; color: #694510; border-radius: .55rem; }
 .credentials label { display: grid; gap: .35rem; margin-bottom: .8rem; font-weight: 600; }
 .credentials input, button { width: 100%; min-width: 0; min-height: 44px; border: 1px solid #aabfbd; border-radius: .55rem; padding: .45rem .65rem; font: inherit; color: inherit; background: #f4f6f5; }
+.cancel { margin-top: .55rem; }
 button:disabled { background: #e5edf0; color: #385564; }
 :focus-visible { outline: 3px solid #a75c15; outline-offset: 2px; }
 </style>

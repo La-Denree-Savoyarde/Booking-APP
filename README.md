@@ -1,18 +1,47 @@
 # Booking APP — La Denrée Savoyarde
 
-## Onglet Carte du panel Ionic Vue
+## Panel Ionic Vue et Booking API
 
-Copier `apps/pwa/.env.example` vers `apps/pwa/.env.local` et renseigner `VITE_MENU_API_BASE_URL` avec l’adresse du serveur, préfixe `/api/v1` inclus. L’adresse d’exemple correspond au Swagger local. Depuis la racine, lancer `pnpm install` puis `pnpm dev`.
+Appliquer les migrations de Booking-API, puis démarrer le back sur le port 8080. Depuis la racine du front, lancer `pnpm install` puis `pnpm dev`. Avec `VITE_BOOKING_API_BASE_URL=/api/v1`, Vite transfère les appels vers `http://localhost:8080`. Pour un autre port, renseigner `VITE_BOOKING_API_PROXY_TARGET` dans `apps/pwa/.env.local`. En production, servir `/api/v1` sous la même origine que le front ou renseigner une URL d’API complète dont le site est compatible avec le cookie de session `SameSite=Lax`. Pour une origine distincte, l’ajouter à `CORS_ALLOWED_ORIGINS` dans Booking-API.
 
-Dans l’onglet Carte, saisir la clé administrateur du serveur de test. Le panel transmet cette clé dans l’en-tête `X-Admin-Key` documenté par le Swagger et la conserve en mémoire tant que l’onglet est ouvert. La clé ne doit pas être placée dans les variables Vite ni dans le dépôt. Pour des origines différentes, le serveur doit autoriser l’origine du front et l’en-tête `X-Admin-Key` dans sa configuration CORS.
+Sur l’écran de connexion, saisir l’identifiant `admin` ou `employee` et le mot de passe utilisé lors de la création de ce compte dans Booking-API. Le compte administrateur demande un code à six chiffres transmis par le back. La session utilise le cookie HttpOnly émis par le serveur.
 
-La carte charge les plats visibles et masqués depuis le serveur. L’équipe peut ajouter ou modifier un plat et gérer sa visibilité. Les prix sont saisis en euros, puis envoyés en centimes. Le serveur enregistre le plat et applique la visibilité choisie sur le site public.
+Après connexion, la barre du bas donne accès aux réservations et aux horaires. La carte est réservée au compte administrateur. L’icône de compte en haut à droite permet de consulter son rôle et de se déconnecter. Les liens utilisent Vue Router avec fragment.
 
-Le bouton **Aperçu public** lit directement la route publique `GET /menu` avec le même préfixe d’API et sans clé administrateur. Tant que l’aperçu est ouvert, il est rechargé après l’enregistrement d’un plat ou un changement de visibilité.
+Les réservations sont simulées. Le calendrier propose une vue semaine et une vue mois. L’administrateur peut ajouter un dossier, saisir un contact libre et tester les décisions. L’employé consulte les dossiers en lecture seule. Utiliser uniquement des données fictives. Les modifications disparaissent à la déconnexion ou au rechargement.
 
-Prototype visuel fonctionnel du panel d'administration, en français.
+La carte charge les plats visibles et masqués depuis le serveur. L’administrateur peut ajouter, modifier, masquer, publier ou supprimer un plat après confirmation. Les prix sont saisis en euros, puis envoyés en centimes. Le serveur enregistre le plat et applique la visibilité choisie sur le site public.
 
-## Livrables
+Le bouton **Aperçu public** lit la route publique `GET /menu` sans cookie. Tant que l’aperçu est ouvert, il est rechargé après l’enregistrement d’un plat ou un changement de visibilité.
+
+Les photos sont des aperçus en mémoire. Elles ne sont jamais envoyées à l’API et disparaissent au rechargement ou à la déconnexion.
+
+### Rubriques de la carte
+
+Le panneau interprète le champ entier `display_order` selon les plages inclusives suivantes. Le serveur continue à trier par ordre croissant puis par date de création.
+
+| Rubrique | Premier rang | Dernier rang |
+| --- | ---: | ---: |
+| Entrées | 100000000 | 100999999 |
+| Plats | 101000000 | 101999999 |
+| Accompagnements | 102000000 | 102999999 |
+| Desserts | 103000000 | 103999999 |
+
+Tout rang hors de ces plages apparaît dans **À classer** et conserve sa valeur jusqu’au classement manuel. Un ancien rang déjà compris dans une plage est interprété selon cette convention. Les noms des rubriques ne sont pas envoyés au serveur. Le site public reçoit toujours la liste ordonnée. Un autre client qui modifie les plats doit préserver ce champ.
+
+Un changement de rubrique place le plat à la fin de sa nouvelle rubrique. Les boutons de déplacement dans la fiche agissent immédiatement sur toute la rubrique, même si la liste est filtrée. Chaque écriture porte sur un plat entier. Le déplacement peut donc être partiel en cas d’échec ou de modifications simultanées. Le panneau relit alors la liste. Vérifier l’ordre avant de réessayer.
+
+### Horaires
+
+Dans **Horaires**, toucher un jour pour modifier ses services et éventuellement les appliquer à d’autres jours. La publication remplace la semaine sur le serveur. Le panneau relit la semaine avant l’envoi pour conserver les autres jours et signaler les conflits détectés. Deux écritures simultanées restent possibles.
+
+Les congés sont publiés sur le site. Le calendrier accepte un glissement ou deux dates, y compris sur plusieurs mois. Un chevauchement déclenche un avertissement. Les horaires saisonniers restent des simulations en mémoire, distinctes de l’affichage publié. Ils disparaissent au rechargement ou à la déconnexion.
+
+## Prototype autonome
+
+Les fichiers ci-dessous décrivent la maquette indépendante de la PWA connectée.
+
+### Livrables
 
 - [index.html](./index.html) — prototype interactif autonome
 - [Ecrans.pdf](./Ecrans.pdf) — maquettes responsive avec sommaire

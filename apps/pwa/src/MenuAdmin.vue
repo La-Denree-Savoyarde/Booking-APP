@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { nextTick, ref, shallowRef } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, ref, shallowRef } from 'vue'
+import AppIcon from './AppIcon.vue'
+import './adminForms.css'
+import { categories, categoryOf, moveOrders, nextOrder, type Category } from './menuOrder'
 import { createMenuApi, type MenuItem } from './menuApi'
 
-const baseUrl = (import.meta.env.VITE_MENU_API_BASE_URL as string | undefined)?.trim()
 const formatPrice = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
 const sortItems = (items: MenuItem[]) => [...items].sort((a, b) =>
-  (a.display_order ?? Infinity) - (b.display_order ?? Infinity) || a.title.localeCompare(b.title, 'fr'),
+  (a.display_order ?? 0) - (b.display_order ?? 0),
 )
 
-const api = shallowRef<ReturnType<typeof createMenuApi>>()
-const key = ref('')
-const items = ref<MenuItem[]>([])
+const api = createMenuApi()
+const items = ref<MenuItem[]>()
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -23,6 +24,110 @@ const nameInput = ref<HTMLInputElement>()
 const publicItems = ref<MenuItem[]>()
 const previewOpen = ref(false)
 const previewError = ref('')
+
+const dialog = ref<HTMLDialogElement>()
+const photos = ref(new Map<string,string>())
+const photo = ref('')
+const photoBusy = ref(false)
+const rubric = ref('')
+const groupItems = computed(() => {
+  const current = editingItem.value
+  return current ? (items.value ?? []).filter(i => categoryOf(i) === categoryOf(current)) : []
+})
+const position = computed(()=>groupItems.value.findIndex(i=>i.id===editingItem.value?.id))
+onDeactivated(()=>dialog.value?.close())
+async function choosePhoto(event:Event){
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  if(!file)return
+  input.value=''
+  const url=URL.createObjectURL(file)
+  photoBusy.value=true
+  error.value=''
+  try{
+    const image=new Image()
+    image.src=url
+    await image.decode()
+    const canvas=document.createElement('canvas')
+    const scale=Math.min(1,900/Math.max(image.width,image.height))
+    canvas.width=Math.max(1,Math.round(image.width*scale))
+    canvas.height=Math.max(1,Math.round(image.height*scale))
+    const ctx=canvas.getContext('2d')
+    if(!ctx)throw new Error()
+    ctx.drawImage(image,0,0,canvas.width,canvas.height)
+    photo.value=canvas.toDataURL('image/jpeg',.86)
+  }catch{error.value='Photo illisible. Essayez une image JPEG ou PNG.'}
+  finally{URL.revokeObjectURL(url);photoBusy.value=false}
+}
+function keepPhoto(id:string){
+  if(photo.value)photos.value.set(id,photo.value)
+  else photos.value.delete(id)
+}
+function add(){
+  cancelEdit()
+  category.value=categories.find(c=>c===rubric.value)??''
+  dialog.value?.showModal()
+}
+const category = ref<Category | ''>('')
+const search = ref('')
+const visibility = ref('all')
+const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+const filteredItems = computed(() => {
+  const query = normalize(search.value.trim())
+  return (items.value ?? []).filter(item =>
+    (visibility.value === 'all' || item.is_visible === (visibility.value === 'visible'))
+    && (!rubric.value || (categoryOf(item)??'À classer')===rubric.value)
+    && normalize(item.title + ' ' + (item.description ?? '')).includes(query),
+  )
+})
+
+const groups = computed(() => [...categories, undefined].map(category => ({
+  category,
+  label: category ?? 'À classer',
+  entries: filteredItems.value.filter(item => categoryOf(item) === category),
+})).filter(group => group.entries.length))
+
+function move(item: MenuItem, delta: -1 | 1) {
+  if (busy.value) return
+  void run(async () => {
+    // Relire les champs avant les PUT complets pour préserver les modifications récentes.
+    items.value = sortItems(await api.list())
+    const changes = moveOrders(items.value, item.id, delta)
+    if (!changes.length) throw new Error('La carte a changé. Vérifiez l’ordre avant de réessayer.')
+    let failed = false
+    try {
+      for (const { entry, order } of changes) {
+        const { id, title, description, price_cents, is_visible } = entry
+        await api.update(id, { title, description, price_cents, is_visible, display_order: order })
+      }
+    } catch {
+      failed = true
+    }
+    try {
+      items.value = sortItems(await api.list())
+    } catch {
+      items.value = undefined
+      throw new Error('Impossible de vérifier l’ordre enregistré. Actualisez la carte avant de continuer.')
+    } finally {
+      if (previewOpen.value) await loadPreview()
+    }
+    editingItem.value=items.value?.find(i=>i.id===item.id)??item
+    if (failed) throw new Error('Le déplacement a pu être enregistré en partie. La liste a été relue. Vérifiez l’ordre puis réessayez.')
+    notice.value = `Position de « ${item.title} » enregistrée.`
+  })
+}
+
+function removeItem(item: MenuItem) {
+  if (!window.confirm(`Supprimer définitivement « ${item.title} » de la carte ? Pour le conserver, vous pouvez simplement le masquer.`)) return
+  void run(async () => {
+    await api.remove(item.id)
+    items.value = items.value?.filter(existing => existing.id !== item.id)
+    photos.value.delete(item.id)
+    dialog.value?.close()
+    notice.value = `« ${item.title} » a été supprimé.`
+    if (previewOpen.value) await loadPreview()
+  })
+}
 
 async function run(action: () => Promise<void>) {
   if (busy.value) return
@@ -38,32 +143,18 @@ async function run(action: () => Promise<void>) {
   }
 }
 
-function connect() {
-  if (!baseUrl || !key.value.trim()) return
-  const client = createMenuApi(baseUrl, key.value.trim())
+onActivated(() => {
   void run(async () => {
-    items.value = sortItems(await client.list())
-    api.value = client
-    key.value = ''
+    items.value = sortItems(await api.list())
+    if(previewOpen.value)await loadPreview()
   })
-}
+})
 
-function disconnect() {
-  api.value = undefined
-  items.value = []
-  error.value = ''
-  notice.value = ''
-  previewOpen.value = false
-  publicItems.value = undefined
-  previewError.value = ''
-  resetForm()
-}
-
-async function loadPreview(client: NonNullable<typeof api.value>) {
+async function loadPreview() {
   publicItems.value = undefined
   previewError.value = ''
   try {
-    publicItems.value = await client.listPublic()
+    publicItems.value = await api.listPublic()
   } catch (cause) {
     previewError.value = cause instanceof Error ? cause.message : 'L’aperçu est indisponible.'
   }
@@ -71,23 +162,21 @@ async function loadPreview(client: NonNullable<typeof api.value>) {
 
 function togglePreview() {
   if (busy.value) return
-  const client = api.value
-  if (!client) return
   previewOpen.value = !previewOpen.value
-  if (previewOpen.value) void run(() => loadPreview(client))
+  if (previewOpen.value) void run(loadPreview)
 }
 
 function refresh() {
-  const client = api.value
-  if (!client) return
   void run(async () => {
-    items.value = sortItems(await client.list())
+    items.value = sortItems(await api.list())
     notice.value = 'Carte actualisée.'
-    if (previewOpen.value) await loadPreview(client)
+    if (previewOpen.value) await loadPreview()
   })
 }
 
 function resetForm() {
+  photo.value=''
+  category.value = ''
   editingItem.value = undefined
   title.value = ''
   description.value = ''
@@ -96,7 +185,9 @@ function resetForm() {
 }
 
 async function editItem(item: MenuItem) {
+  category.value = categoryOf(item) ?? ''
   editingItem.value = item
+  photo.value=photos.value.get(item.id)??''
   title.value = item.title
   description.value = item.description ?? ''
   const digits = String(item.price_cents).padStart(3, '0')
@@ -105,6 +196,7 @@ async function editItem(item: MenuItem) {
   error.value = ''
   notice.value = ''
   await nextTick()
+  dialog.value?.showModal()
   nameInput.value?.focus()
 }
 
@@ -115,8 +207,7 @@ function cancelEdit() {
 }
 
 function saveItem() {
-  const client = api.value
-  if (!client || busy.value) return
+  if (!items.value || busy.value) return
   const amount = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(price.value.trim())
   const cents = amount ? Number(amount[1] + (amount[2] ?? '').padEnd(2, '0')) : NaN
   if (!title.value.trim() || !Number.isSafeInteger(cents)) {
@@ -133,131 +224,126 @@ function saveItem() {
     is_visible: visible.value,
   }
   void run(async () => {
+    if (!category.value && (!original || categoryOf(original))) throw new Error('Choisissez une rubrique.')
+    const display_order = category.value && (!original || categoryOf(original) !== category.value)
+      ? nextOrder(category.value, items.value ?? [])
+      : original?.display_order
+    if(original && original.title===input.title && (original.description??'')===input.description && original.price_cents===cents && original.is_visible===visible.value && original.display_order===display_order){
+      keepPhoto(original.id)
+      dialog.value?.close()
+      notice.value='Aperçu local mis à jour. Le site est inchangé.'
+      return
+    }
     const item = original
-      ? await client.update(original.id, { ...input, display_order: original.display_order })
-      : await client.add(input)
-    items.value = sortItems([...items.value.filter(existing => existing.id !== item.id), item])
+      ? await api.update(original.id, { ...input, display_order })
+      : await api.add({ ...input, display_order })
+    items.value = sortItems([...(items.value ?? []).filter(existing => existing.id !== item.id), item])
     notice.value = `${original ? 'Modification enregistrée.' : 'Plat ajouté.'} ${item.is_visible ? 'Visible sur le site.' : 'Masqué sur le site.'}`
+    keepPhoto(item.id)
+    dialog.value?.close()
     resetForm()
-    if (previewOpen.value) await loadPreview(client)
+    if (previewOpen.value) await loadPreview()
   })
 }
 
 function changeVisibility(item: MenuItem) {
-  const client = api.value
-  if (!client) return
   void run(async () => {
-    const updated = await client.setVisibility(item, !item.is_visible)
-    items.value = sortItems(items.value.map(existing => existing.id === updated.id ? updated : existing))
-    notice.value = updated.is_visible ? 'Plat visible sur le site.' : 'Plat masqué sur le site.'
-    if (previewOpen.value) await loadPreview(client)
+    const updated = await api.setVisibility(item, !item.is_visible)
+    items.value = sortItems((items.value ?? []).map(existing => existing.id === updated.id ? updated : existing))
+    notice.value = `« ${updated.title} » est maintenant ${updated.is_visible ? 'visible' : 'masqué'} sur le site.`
+    if (previewOpen.value) await loadPreview()
   })
 }
 </script>
-
 <template>
-  <p v-if="busy" role="status">Opération en cours…</p>
-  <p v-if="notice" class="feedback success" role="status">{{ notice }}</p>
-  <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
-  <p v-if="!baseUrl" class="panel" role="status">L’accès à la carte est indisponible. L’adresse du serveur n’est pas configurée.</p>
-  <form v-else-if="!api" class="panel" @submit.prevent="connect">
-    <h2>Accéder à la carte</h2>
-    <label>Clé administrateur
-      <input v-model="key" type="password" autocomplete="off" :disabled="busy" required />
-    </label>
-    <button class="primary" type="submit" :disabled="busy">Charger la carte</button>
-  </form>
-  <template v-else>
-    <div class="actions toolbar">
-      <button type="button" :disabled="busy || !!editingItem" @click="refresh">Actualiser</button>
-      <button type="button" :disabled="busy" :aria-expanded="previewOpen" @click="togglePreview">
-        {{ previewOpen ? 'Fermer l’aperçu public' : 'Aperçu public' }}
-      </button>
-      <button type="button" :disabled="busy" @click="disconnect">Fermer l’accès à la carte</button>
+<section class="admin">
+  <div class="row"><h1>La carte</h1><button class="primary" :disabled="busy || !items" @click="add">＋ Ajouter</button></div>
+  <p v-if="items">{{ items.filter(i=>i.is_visible).length }} sur {{ items.length }} visibles sur le site</p>
+  <p v-if="busy" role="status">Chargement…</p>
+  <p v-if="notice" class="note" role="status">{{ notice }}</p>
+  <p v-if="error" role="alert">{{ error }}</p>
+  <input v-model="search" type="search" aria-label="Rechercher un plat" placeholder="Rechercher un plat">
+  <div class="row filters">
+    <select v-model="rubric" aria-label="Rubrique">
+      <option value="">Toutes les rubriques</option>
+      <option v-for="c in [...categories,'À classer']" :key="c">{{ c }}</option>
+    </select>
+    <select v-model="visibility" aria-label="Visibilité">
+      <option value="all">Tous</option><option value="visible">Visibles</option><option value="hidden">Masqués</option>
+    </select>
+  </div>
+  <div class="row">
+    <button class="plain" :disabled="busy" @click="refresh">Actualiser</button>
+    <button class="plain" :disabled="busy" :aria-expanded="previewOpen" @click="togglePreview">{{ previewOpen?'Fermer l’aperçu':'Aperçu public' }}</button>
+  </div>
+  <section v-if="previewOpen" class="note">
+    <h2>Carte du site</h2>
+    <p v-if="previewError" role="alert">{{ previewError }}</p>
+    <p v-else-if="!publicItems">Chargement…</p>
+    <p v-else-if="!publicItems.length">Aucun plat visible.</p>
+    <p v-for="i in publicItems" :key="i.id">{{ i.title }} · {{ formatPrice.format(i.price_cents/100) }}<small>{{ i.description }}</small></p>
+  </section>
+  <p v-if="items && !groups.length">{{ items.length?'Aucun plat ne correspond aux filtres.':'Ajoutez votre premier plat.' }}</p>
+  <section v-for="group in groups" :key="group.label">
+    <h3>{{ group.label }}</h3>
+    <small v-if="!group.category">Touchez un plat pour choisir sa rubrique.</small>
+    <div class="box">
+      <div v-for="item in group.entries" :key="item.id" class="row line">
+        <button class="plain row grow dish" :disabled="busy" :aria-label="'Modifier '+item.title" @click="editItem(item)">
+          <img v-if="photos.get(item.id)" :src="photos.get(item.id)" alt="">
+          <span v-else class="placeholder"><AppIcon name="image-plus"/></span>
+          <span class="grow">{{ item.title }}<small>{{ item.description }}</small>{{ formatPrice.format(item.price_cents/100) }}<small v-if="photos.has(item.id)">Photo locale</small></span>
+        </button>
+        <button class="plain toggle" role="switch" :aria-label="'Afficher '+item.title+' sur le site'" :aria-checked="item.is_visible" :disabled="busy" @click="changeVisibility(item)">
+          <span></span>{{ item.is_visible?'Visible':'Masqué' }}
+        </button>
+      </div>
     </div>
-    <section v-if="previewOpen" class="panel preview" aria-labelledby="public-menu-title">
-      <h2 id="public-menu-title">Aperçu de la carte publique</h2>
-      <p v-if="previewError" class="feedback error" role="alert">{{ previewError }}</p>
-      <p v-else-if="!publicItems" role="status">Chargement de l’aperçu…</p>
-      <p v-else-if="!publicItems.length">Aucun plat sur la carte publique.</p>
-      <ul v-else>
-        <li v-for="item in publicItems" :key="item.id">
-          <div class="item-heading"><h3>{{ item.title }}</h3><strong>{{ formatPrice.format(item.price_cents / 100) }}</strong></div>
-          <p v-if="item.description" class="description">{{ item.description }}</p>
-          <p v-if="!item.is_visible" class="feedback error">Le serveur public renvoie ce plat marqué comme masqué.</p>
-        </li>
-      </ul>
-    </section>
-    <div class="columns">
-      <section class="panel" aria-labelledby="menu-list-title">
-        <h2 id="menu-list-title">Plats de la carte</h2>
-        <p v-if="!items.length">La carte est vide.</p>
-        <ul v-else>
-          <li v-for="item in items" :key="item.id">
-            <div class="item-heading">
-              <h3>{{ item.title }}</h3>
-              <strong>{{ formatPrice.format(item.price_cents / 100) }}</strong>
-            </div>
-            <p v-if="item.description" class="description">{{ item.description }}</p>
-            <div class="actions">
-              <span class="status" :class="{ visible: item.is_visible }">{{ item.is_visible ? 'Visible' : 'Masqué' }}</span>
-              <button
-                type="button" :disabled="busy || !!editingItem"
-                :aria-label="'Modifier ' + item.title"
-                @click="editItem(item)"
-              >Modifier</button>
-              <button
-                type="button" :disabled="busy || editingItem?.id === item.id"
-                :aria-label="(item.is_visible ? 'Masquer ' : 'Afficher ') + item.title"
-                @click="changeVisibility(item)"
-              >{{ item.is_visible ? 'Masquer' : 'Afficher' }}</button>
-            </div>
-          </li>
-        </ul>
-      </section>
-      <form class="panel" aria-labelledby="menu-form-title" @submit.prevent="saveItem">
-        <h2 id="menu-form-title">{{ editingItem ? 'Modifier le plat' : 'Ajouter un plat' }}</h2>
-        <fieldset :disabled="busy">
-          <label>Nom <input ref="nameInput" v-model="title" required maxlength="150" /></label>
-          <label>Description <textarea v-model="description" maxlength="1000" rows="4"></textarea></label>
-          <label>Prix (€) <input v-model="price" inputmode="decimal" required /></label>
-          <label class="checkbox"><input v-model="visible" type="checkbox" /> Afficher sur le site</label>
-          <div class="actions">
-            <button class="primary" type="submit">{{ editingItem ? 'Enregistrer les modifications' : 'Ajouter le plat' }}</button>
-            <button v-if="editingItem" type="button" @click="cancelEdit">Annuler</button>
-          </div>
-        </fieldset>
-      </form>
+  </section>
+  <dialog ref="dialog" aria-labelledby="dish-title" @cancel="(busy||photoBusy) && $event.preventDefault()" @close="resetForm">
+    <div class="row"><h2 id="dish-title">{{ editingItem?'Modifier le plat':'Ajouter un plat' }}</h2>
+      <button :disabled="busy||photoBusy" @click="dialog?.close()">Fermer</button>
     </div>
-  </template>
+    <form @submit.prevent="saveItem">
+      <fieldset :disabled="busy||photoBusy">
+        <label>Nom<input ref="nameInput" v-model="title" maxlength="150" required></label>
+        <label>Rubrique<select v-model="category" :required="!editingItem||!!categoryOf(editingItem)">
+          <option value="" :disabled="!editingItem||!!categoryOf(editingItem)">{{ editingItem?'À classer':'Choisir une rubrique' }}</option>
+          <option v-for="c in categories" :key="c">{{ c }}</option>
+        </select></label>
+        <label>Prix (€)<input v-model="price" inputmode="decimal" required></label>
+        <label>Description<textarea v-model="description" maxlength="1000" rows="2"></textarea></label>
+        <label class="check"><input v-model="visible" type="checkbox">Afficher le plat sur le site</label>
+        <label>Photo · aperçu local<input type="file" accept="image/*" @change="choosePhoto"></label>
+        <small>La photo reste sur cet appareil jusqu’au rechargement ou à la déconnexion. Elle ne sera pas publiée.</small>
+        <p v-if="photoBusy" role="status">Préparation de la photo…</p>
+        <template v-if="photo"><img class="preview" :src="photo" alt="Aperçu local du plat"><button type="button" @click="photo=''">Retirer la photo</button></template>
+        <template v-if="editingItem && categoryOf(editingItem) && category===categoryOf(editingItem)">
+          <h3>Ordre dans la rubrique</h3>
+          <small>Le déplacement est enregistré immédiatement.</small>
+          <div class="row"><button type="button" :disabled="position<=0" @click="move(editingItem,-1)">↑ Monter</button>
+            <span>{{ position+1 }} / {{ groupItems.length }}</span>
+            <button type="button" :disabled="position<0||position>=groupItems.length-1" @click="move(editingItem,1)">↓ Descendre</button></div>
+        </template>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <p v-if="notice" role="status">{{ notice }}</p>
+        <button class="primary wide" type="submit">{{ busy?'Enregistrement…':'Enregistrer' }}</button>
+        <button v-if="editingItem" type="button" class="danger wide" @click="removeItem(editingItem)">Supprimer le plat</button>
+      </fieldset>
+    </form>
+  </dialog>
+</section>
 </template>
-
 <style scoped>
-.panel { border: 1px solid #dae3e2; border-radius: 1rem; background: white; padding: 1rem; min-width: 0; }
-.columns { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
-.toolbar { margin-bottom: 1rem; }
-.preview { margin-bottom: 1rem; }
-.actions, .item-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.item-heading { justify-content: space-between; }
-h2 { font-size: 1.16rem; margin: 0 0 1rem; }
-h3 { font-size: 1rem; margin: 0; }
-ul { padding: 0; margin: 0; list-style: none; }
-li { border-top: 1px solid #dae3e2; padding: .8rem 0; overflow-wrap: anywhere; }
-li .actions { margin-top: .55rem; }
-.description { white-space: pre-wrap; margin: .5rem 0; }
-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-label { display: grid; gap: .3rem; margin-bottom: .8rem; font-weight: 600; }
-button, input, textarea { color: inherit; background: white; border: 1px solid #aabfbd; border-radius: .55rem; min-height: 44px; padding: .45rem .6rem; font: inherit; }
-input, textarea { width: 100%; min-width: 0; }
-.checkbox { display: flex; gap: .5rem; align-items: center; min-height: 44px; }
-.checkbox input { width: 1.15rem; min-height: 0; accent-color: #006961; }
-button { cursor: pointer; }
-button:disabled { cursor: default; opacity: .6; }
-.primary { background: #006961; color: white; border-color: #006961; }
-.status { padding: .25rem .55rem; border-radius: 1rem; background: #e5edf0; font-size: .85rem; }
-.visible, .success { background: #d4f3e6; color: #075949; }
-.feedback { padding: .65rem .75rem; border-radius: .55rem; }
-.error { background: #fff0e9; color: #8a321e; }
-:focus-visible { outline: 3px solid #a75c15; outline-offset: 2px; }
-@media (max-width: 670px) { .columns { grid-template-columns: 1fr; } }
+.filters { margin:.6rem 0 }
+.filters select:first-child { flex:1.7 }
+.filters select:last-child { flex:1 }
+.admin .dish { padding:0; overflow-wrap:anywhere }
+.dish img,.placeholder { flex:none; width:54px; height:58px; object-fit:cover; border-radius:10px; background:#dff1e8; display:grid; place-items:center }
+.admin .toggle { font-size:.8rem }
+.toggle span { display:block; width:44px; padding:3px; border-radius:20px; background:#657872; margin:0 auto .25rem }
+.toggle span::before { content:''; display:block; width:19px; height:19px; background:white; border-radius:100% }
+.toggle[aria-checked=true] span { background:#13765d }
+.toggle[aria-checked=true] span::before { margin-left:auto }
+.preview { display:block; width:100%; max-height:180px; object-fit:contain; margin:1rem 0 }
 </style>

@@ -1,6 +1,19 @@
 import type { Reservation } from '@booking/business'
+import { scheduleForDate, type ScheduleDraft } from './schedule'
+import type { PublicSchedule } from './bookingApi'
 
 export const demoServiceTimes = ['12:00', '13:30']
+export const demoEveningServiceTime = '19:00'
+export const demoOpeningTime = '10:00'
+
+export function demoSlotsForDate(date: string, drafts: readonly ScheduleDraft[], schedule?: PublicSchedule) {
+  if (!date) return []
+  const { state, evening, intervals } = scheduleForDate(date, drafts, schedule)
+  if (state === 'empty') return demoServiceTimes
+  if (state !== 'open') return []
+  const times = evening ? [...demoServiceTimes, demoEveningServiceTime] : demoServiceTimes
+  return times.filter(time => intervals.some(interval => interval.from <= time && time < interval.to))
+}
 
 // Groupes de la maquette, répartis sur les deux services pour la démonstration.
 export const demoService = {

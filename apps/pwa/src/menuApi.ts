@@ -1,3 +1,5 @@
+import { request, ApiError } from './bookingApi'
+
 export type MenuItemInput = {
   title: string
   price_cents: number
@@ -23,43 +25,18 @@ function isMenuItem(value: unknown): value is MenuItem {
     && (value.display_order === undefined || Number.isInteger(value.display_order))
 }
 
-export function createMenuApi(baseUrl: string, adminKey: string) {
-  const root = baseUrl.replace(/\/+$/, '')
-
-  async function request(path = '', method = 'GET', item?: MenuItemInput, publicMenu = false): Promise<unknown> {
-    const headers = new Headers({ Accept: 'application/json' })
-    if (!publicMenu) headers.set('X-Admin-Key', adminKey)
-    if (item) headers.set('Content-Type', 'application/json')
-    let response: Response
+export function createMenuApi() {
+  async function menuRequest(path = '', method = 'GET', item?: MenuItemInput, publicMenu = false) {
     try {
-      response = await fetch(root + (publicMenu ? '/menu' : '/admin/menu' + path), {
-        method,
-        headers,
-        body: item ? JSON.stringify(item) : undefined,
-        cache: 'no-store',
-        redirect: 'error',
-        credentials: publicMenu ? 'omit' : 'same-origin',
-      })
-    } catch {
-      throw new Error('L’API de la carte est inaccessible. Vérifiez la connexion puis réessayez.')
-    }
-
-    if (response.status === 401 || response.status === 403) {
-      throw new Error(publicMenu ? 'Le serveur refuse l’accès à la carte publique.' : 'Accès à la carte refusé. Vérifiez la clé administrateur.')
-    }
-    if (response.status === 400) throw new Error('Le serveur a refusé les données du plat.')
-    if (response.status === 404 && path) throw new Error('Ce plat est introuvable. Actualisez la carte.')
-    if (!response.ok) throw new Error('Le serveur n’a pas pu traiter la demande.')
-
-    try {
-      return await response.json()
-    } catch {
-      throw new Error('La réponse de l’API de la carte est illisible.')
+      return await request<unknown>(publicMenu ? '/menu' : '/admin/menu' + path, method, item, publicMenu)
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 400) throw new Error('Le serveur a refusé les données du plat.')
+      throw cause
     }
   }
 
   async function write(path: string, method: string, item: MenuItemInput) {
-    const result = await request(path, method, item)
+    const result = await menuRequest(path, method, item)
     if (!isMenuItem(result)) throw new Error('Réponse du serveur inattendue. Actualisez la carte avant de réessayer.')
     return result
   }
@@ -71,7 +48,7 @@ export function createMenuApi(baseUrl: string, adminKey: string) {
   }
 
   async function list(publicMenu = false): Promise<MenuItem[]> {
-    const result = publicMenu ? await request('', 'GET', undefined, true) : await request()
+    const result = await menuRequest('', 'GET', undefined, publicMenu)
     if (!isRecord(result)) throw new Error('Le serveur a renvoyé un format de carte inattendu.')
 
     const items = Object.values(result).flatMap((group: unknown) => {
@@ -91,6 +68,7 @@ export function createMenuApi(baseUrl: string, adminKey: string) {
     listPublic: () => list(true),
     add: (item: MenuItemInput) => write('', 'POST', item),
     update,
+    remove: (id: string) => menuRequest('/' + encodeURIComponent(id), 'DELETE'),
     setVisibility(item: MenuItem, visible: boolean) {
       const { id, title, description, price_cents, display_order } = item
       return update(id, {

@@ -1,132 +1,318 @@
 <script setup lang="ts">
 import { IonApp, IonContent, IonPage } from '@ionic/vue'
-import { nextTick, ref } from 'vue'
-import { summarizeService } from '@booking/business'
-import { demoService, demoServiceTimes } from './demo'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import AppIcon from './AppIcon.vue'
 import ReservationCalendar from './ReservationCalendar.vue'
 import MenuAdmin from './MenuAdmin.vue'
 import ScheduleAdmin from './ScheduleAdmin.vue'
 import LoginAdmin from './LoginAdmin.vue'
+import type { ScheduleDraft } from './schedule'
+import { ApiError, bookingApi, type Credentials, type PublicSchedule, type Session } from './bookingApi'
 
-const { pending, committedCovers, heldCovers } = summarizeService(demoService.reservations)
-const services = demoServiceTimes.map(time => ({
-  time,
-  ...summarizeService(demoService.reservations.filter(reservation => reservation.time === time)),
-}))
 const views = {
-  dashboard: 'Vue d’ensemble',
   calendar: 'Réservations',
   menu: 'Carte',
-  schedule: 'Horaires et saisons',
+  schedule: 'Horaires',
   login: 'Connexion',
 }
-const view = ref<keyof typeof views>('dashboard')
-const day = ref(demoService.day)
-const filter = ref<'all' | 'pending' | 'confirmed'>('all')
-const heading = ref<HTMLHeadingElement>()
+const icons = { calendar: 'calendar', menu: 'utensils', schedule: 'clock' } as const
+const route = useRoute()
+const router = useRouter()
+const ready = ref(false)
+const drafts = ref<ScheduleDraft[]>([])
+const schedule = ref<PublicSchedule>()
+const scheduleError = ref('')
+const session = ref<Session | null>(null)
+const challengeId = ref('')
+const authBusy = ref(true)
+const authError = ref('')
+const page = ref<HTMLElement>()
+const account = ref<HTMLDetailsElement>()
+const navigation = computed<(keyof typeof icons)[]>(() =>
+  session.value?.role === 'admin' ? ['calendar', 'menu', 'schedule'] : ['calendar', 'schedule'],
+)
+const view = computed(() => {
+  if (!session.value) return 'login'
+  const requested = route.name as keyof typeof icons
+  return navigation.value.includes(requested) ? requested : 'calendar'
+})
+const sessionKey = computed(() => session.value && `${session.value.user_id}:${session.value.role}`)
 
-async function navigate(next: typeof view.value) {
-  view.value = next
-  await nextTick()
-  heading.value?.focus()
+watch([ready, view, () => route.name], () => {
+  if (!ready.value) return
+  if (route.name !== view.value) void router.replace({ name: view.value })
+  document.title = views[view.value] + ' · La Denrée Savoyarde'
+}, { flush: 'post' })
+watch(view, () => {
+  if (account.value) account.value.open = false
+  void page.value?.closest<HTMLElement & { scrollToTop: () => Promise<void> }>('ion-content')?.scrollToTop()
+  const heading = page.value?.querySelector('h1')
+  heading?.setAttribute('tabindex', '-1')
+  heading?.focus({ preventScroll: true })
+}, { flush: 'post' })
+
+let scheduleRequest = 0
+async function loadSchedule() {
+  const request = ++scheduleRequest
+  scheduleError.value = ''
+  try {
+    const published = await bookingApi.schedule()
+    if (request === scheduleRequest) schedule.value = published
+  } catch (cause) {
+    if (request === scheduleRequest) scheduleError.value = errorMessage(cause)
+  }
 }
 
-function openPendingRequests() {
-  day.value = demoService.day
-  filter.value = 'pending'
-  void navigate('calendar')
+function errorMessage(cause: unknown) {
+  return cause instanceof Error ? cause.message : 'Une erreur est survenue.'
 }
+
+async function loadSession(afterLogin = false) {
+  try {
+    session.value = await bookingApi.me()
+  } catch (cause) {
+    if (!(cause instanceof ApiError) || cause.status !== 401) throw cause
+    session.value = null
+    if (afterLogin) throw new Error('Le navigateur n’a pas établi la session avec l’API.')
+  }
+}
+
+async function runAuth(action: () => Promise<void>) {
+  if (authBusy.value) return
+  authError.value = ''
+  authBusy.value = true
+  try {
+    await action()
+  } catch (cause) {
+    authError.value = errorMessage(cause)
+  } finally {
+    authBusy.value = false
+  }
+}
+
+function login(credentials: Credentials) {
+  void runAuth(async () => {
+    try {
+      const result = await bookingApi.login(credentials)
+      if (result.mfa_required) challengeId.value = result.challenge_id
+      else await loadSession(true)
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) throw new Error('Identifiant ou mot de passe incorrect.')
+      throw cause
+    }
+  })
+}
+
+function cancelChallenge() {
+  challengeId.value = ''
+  authError.value = ''
+}
+
+function verify(code: string) {
+  void runAuth(async () => {
+    try {
+      await bookingApi.verify(challengeId.value, code)
+    } catch (cause) {
+      if (!(cause instanceof ApiError) || cause.status !== 401) throw cause
+      if (cause.detail === 'too many failed mfa attempts') {
+        cancelChallenge()
+        throw new Error('Trop de tentatives. Reconnectez-vous pour obtenir un nouveau code.')
+      }
+      throw new Error('Le code est incorrect ou a expiré.')
+    }
+    cancelChallenge()
+    await loadSession(true)
+  })
+}
+
+function logout() {
+  void runAuth(async () => {
+    await bookingApi.logout()
+    session.value = null
+    cancelChallenge()
+  })
+}
+
+function expireSession() {
+  session.value = null
+  cancelChallenge()
+  authError.value = 'Votre session a expiré. Reconnectez-vous.'
+}
+
+watch(sessionKey, key => {
+  scheduleRequest++
+  drafts.value = []
+  schedule.value = undefined
+  scheduleError.value = ''
+  if (key) void loadSchedule()
+}, { flush: 'sync' })
+
+async function recheckSession() {
+  const current = session.value
+  if (!current || authBusy.value || document.hidden) return
+  try {
+    const active = await bookingApi.me()
+    if (session.value === current && (active.user_id !== current.user_id || active.role !== current.role)) expireSession()
+    else if (session.value === current) authError.value = ''
+  } catch (cause) {
+    if (session.value !== current) return
+    if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) expireSession()
+    else authError.value = errorMessage(cause)
+  }
+}
+
+watch(() => route.name, recheckSession)
+onMounted(async () => {
+  window.addEventListener('booking-session-expired', expireSession)
+  document.addEventListener('visibilitychange', recheckSession)
+  try {
+    await loadSession()
+  } catch (cause) {
+    authError.value = errorMessage(cause)
+  } finally {
+    authBusy.value = false
+    ready.value = true
+  }
+})
+onUnmounted(() => {
+  window.removeEventListener('booking-session-expired', expireSession)
+  document.removeEventListener('visibilitychange', recheckSession)
+})
 </script>
 
 <template>
   <IonApp>
     <IonPage>
       <IonContent>
-        <header class="top">
-          <div class="inner">
+        <div class="service-shell">
+          <header class="service-header">
             <span class="monogram" aria-hidden="true">LD</span>
             <strong>La Denrée Savoyarde</strong>
-            <span v-if="view === 'dashboard' || view === 'calendar'" class="label">Données fictives</span>
-          </div>
-        </header>
+            <details v-if="session" ref="account" class="account">
+              <summary aria-label="Compte et déconnexion"><AppIcon name="user" /></summary>
+              <div class="account-menu">
+                <strong>{{ session.role === 'admin' ? 'Administrateur' : 'Employé' }}</strong>
+                <small>{{ session.user_id }}</small>
+                <button type="button" :disabled="authBusy" @click="logout">Se déconnecter</button>
+              </div>
+            </details>
+          </header>
 
-        <nav class="inner navigation" aria-label="Navigation du panel">
-          <button
-            v-for="(label, id) in views" :key="id" type="button"
-            :aria-current="view === id ? 'page' : undefined" @click="navigate(id)"
-          >{{ label }}</button>
-        </nav>
+          <main ref="page" class="service-main">
+            <p v-if="!ready" role="status">Vérification de la session…</p>
+            <template v-else-if="!session">
+              <h1>Connexion</h1>
+              <LoginAdmin :submitting="authBusy"
+                :step="challengeId ? 'second-factor' : 'credentials'" :error="authError"
+                @credentials="login" @verify="verify" @cancel="cancelChallenge" />
+            </template>
+            <template v-else>
+              <p v-if="authError" role="alert">{{ authError }}</p>
+              <KeepAlive :key="sessionKey ?? undefined">
+                <ReservationCalendar v-if="view === 'calendar'" :read-only="session.role !== 'admin'" :drafts="drafts" :schedule="schedule" />
+                <MenuAdmin v-else-if="view === 'menu'" />
+                <ScheduleAdmin v-else-if="view === 'schedule'" v-model:drafts="drafts" v-model:schedule="schedule"
+                  :admin="session.role === 'admin'" :schedule-error="scheduleError" @reload="loadSchedule" />
+              </KeepAlive>
+            </template>
+          </main>
 
-        <main class="inner">
-          <p v-if="view === 'dashboard'" class="date">{{ demoService.date }}</p>
-          <h1 ref="heading" tabindex="-1">{{ views[view] }}</h1>
-          <ReservationCalendar v-if="view === 'calendar'" v-model:day="day" v-model:filter="filter" />
-          <MenuAdmin v-else-if="view === 'menu'" />
-          <LoginAdmin v-else-if="view === 'login'" />
-          <KeepAlive>
-            <ScheduleAdmin v-if="view === 'schedule'" />
-          </KeepAlive>
-          <template v-if="view === 'dashboard'">
-          <dl class="stats" aria-label="Indicateurs du service">
-            <div><dt>À valider</dt><dd>{{ pending.length }}</dd></div>
-            <div><dt>Couverts confirmés</dt><dd>{{ committedCovers }}</dd></div>
-            <div><dt>Couverts bloqués en attente</dt><dd>{{ heldCovers }}</dd></div>
-          </dl>
-          <div class="columns">
-            <section aria-labelledby="requests-title">
-              <h2 id="requests-title">Demandes à traiter</h2>
-              <ul>
-                <li v-for="request in pending" :key="request.guest + request.time">
-                  <strong>{{ request.guest }}</strong>
-                  <span>{{ request.time }} · {{ request.guests }} pers.</span>
-                </li>
-              </ul>
-              <button class="action" type="button" @click="openPendingRequests">Voir les demandes dans le calendrier</button>
-            </section>
-            <section aria-labelledby="capacity-title">
-              <h2 id="capacity-title">Couverts par service</h2>
-              <ul>
-                <li v-for="service in services" :key="service.time">
-                  <strong>{{ service.time }}</strong>
-                  <span>{{ service.committedCovers }} confirmés · {{ service.heldCovers }} bloqués en attente</span>
-                </li>
-              </ul>
-            </section>
-          </div>
-          </template>
-        </main>
+          <nav v-if="session" class="service-nav" aria-label="Navigation principale">
+            <RouterLink v-for="id in navigation" :key="id" :to="{ name: id }">
+              <AppIcon :name="icons[id]" />{{ views[id] }}
+            </RouterLink>
+          </nav>
+        </div>
       </IonContent>
     </IonPage>
   </IonApp>
 </template>
 
-<style scoped>
-ion-content { --background: #f4f6f5; --color: #152e35; }
-.inner { width: min(100% - 2rem, 68rem); margin-inline: auto; }
-.top { background: #132f39; color: white; }
-.top .inner { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding-block: 1rem; }
-.monogram { background: #a1edd3; color: #153e3d; border-radius: .65rem; padding: .55rem; font-weight: bold; }
-.label { margin-inline-start: auto; border-radius: 1rem; background: #ffebc7; color: #594017; padding: .3rem .7rem; font-size: .8rem; }
-main { padding-block: 2rem; }
-.navigation { display: flex; flex-wrap: wrap; gap: .5rem; padding-block: .75rem; border-bottom: 1px solid #dae3e2; }
-.navigation button, .action { min-height: 44px; border: 1px solid #aabfbd; border-radius: .55rem; padding: .45rem .65rem; color: inherit; background: white; cursor: pointer; }
-.navigation button[aria-current="page"] { background: #006961; color: white; border-color: #006961; }
-button:focus-visible { outline: 3px solid #a75c15; outline-offset: 2px; }
-.date { color: #006961; margin-block: 0 .4rem; }
-h1 { margin-block: 0 1.5rem; font-weight: 700; font-size: clamp(1.75rem, 4vw, 2.5rem); }
-h2 { margin-block: 0 1rem; font-size: 1.15rem; font-weight: 700; }
-.stats, .columns { display: grid; gap: 1rem; }
-.stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 1rem; }
-.columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.stats div, section { border: 1px solid #dae3e2; background: white; border-radius: 1rem; padding: 1rem; }
-.stats div:first-child { background: #143e46; color: white; }
-dt { font-size: .875rem; }
-dd { margin: .25rem 0 0; font-size: 1.85rem; font-weight: 700; }
-ul { padding: 0; margin: 0; list-style: none; }
-li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; padding: .75rem 0; border-top: 1px solid #dae3e2; }
-@media (max-width: 620px) {
-  .columns { grid-template-columns: 1fr; }
-  .stats { gap: .4rem; }
-  .stats div { padding: .65rem .5rem; }
+<style>
+ion-content { --background: #eaf0ea; --color: #173831; }
+.service-shell {
+  --paper: #fff;
+  --bg: #f6f6ef;
+  --ink: #173831;
+  --soft: #536861;
+  --line: #dce4dc;
+  --pine: #105949;
+  --mint: #dff1e8;
+  --amber: #ffebc5;
+  width: min(100%, 416px);
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  margin-inline: auto;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.4 system-ui, sans-serif;
+}
+.service-shell * { box-sizing: border-box; }
+.service-shell :is(h1, h2) { margin: 0; font: 600 28px/1.2 Georgia, serif; }
+.service-shell h2 { font-size: 21px; }
+.service-shell :focus-visible { outline: 3px solid #a75c15; outline-offset: 2px; }
+.service-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 16px;
+  background: #103e36;
+  color: white;
+  font: 19px Georgia, serif;
+}
+.service-header > strong { font-weight: 400; }
+.monogram { font: italic 20px Georgia, serif; padding: 5px; border: 1px solid #e7c590; border-radius: 50%; color: #f5d4a1; }
+.service-main { flex: 1; padding: 16px; }
+.service-nav {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: flex;
+  padding: 6px 6px max(6px, env(safe-area-inset-bottom));
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+.service-nav a {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 48px;
+  border-radius: 12px;
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.service-nav a[aria-current="page"] { color: var(--ink); background: var(--mint); }
+.account { position: relative; margin-inline-start: auto; font: 14px/1.4 system-ui, sans-serif; }
+.account summary { display: grid; width: 44px; height: 44px; place-items: center; cursor: pointer; border-radius: 22px; background: #ffffff19; }
+.account summary::-webkit-details-marker { display: none; }
+.account-menu {
+  position: absolute;
+  z-index: 3;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  display: grid;
+  gap: 8px;
+  min-width: 180px;
+  max-width: 250px;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 20px #172f2529;
+}
+.account-menu button { min-height: 44px; padding-inline: 10px; border: 1px solid var(--line); border-radius: 12px; color: inherit; background: var(--bg); cursor: pointer; }
+@media (min-width: 460px) {
+  .service-shell { width: min(100% - 32px, 680px); min-height: calc(100% - 32px); margin-block: 16px; border: 1px solid var(--line); border-radius: 25px; }
+  .service-header { border-radius: 24px 24px 0 0; }
+  .service-nav { border-radius: 0 0 24px 24px; }
 }
 </style>
