@@ -1,103 +1,61 @@
 <script setup lang="ts">
-import { computed, onDeactivated, ref } from 'vue'
-import AppIcon from './AppIcon.vue'
-import { decisions, sources, statusLabels, type Reservation, type ReservationStatus } from './reservationDemo'
+import { ref, onDeactivated } from 'vue'
+import BookingFields from './BookingFields.vue'
+import { bookingError, newBooking, reservationsApi, type Booking, type Status } from './reservations'
+import { statusLabels } from './reservationDemo'
 
 const props = defineProps<{ readOnly: boolean }>()
-const emit = defineEmits<{ save: [Reservation] }>()
+const emit = defineEmits<{ save: [Booking] }>()
 const dialog = ref<HTMLDialogElement>()
-const form = ref<HTMLFormElement>()
-const draft = ref<Reservation>()
-const decision = ref<ReservationStatus>()
-const decisionLabels: Record<ReservationStatus, string> = {
-  confirmed: 'Confirmer la demande',
-  rejected: 'Refuser la demande',
-  seated: 'Le groupe est installé',
-  completed: 'Service terminé',
-  cancelled: 'Annuler la réservation',
-  pending: statusLabels.pending,
-}
-const title = computed(() => decision.value ? 'Confirmer la décision' : draft.value?.id ? 'Fiche de réservation' : 'Nouvelle réservation')
-
-function open(reservation: Reservation) {
-  draft.value = { ...reservation }
-  decision.value = undefined
+const current = ref<Booking>()
+const draft = ref(newBooking(''))
+const busy = ref(false)
+const error = ref('')
+function open(value: Booking | string, time = '12:00') {
+  current.value = typeof value === 'string' ? undefined : value
+  if (typeof value === 'string') draft.value = { ...newBooking(value), service_time: time }
+  error.value = ''
   dialog.value?.showModal()
 }
-
-function close() {
-  dialog.value?.close()
+async function save(status: Status = 'confirmed') {
+  if (props.readOnly || busy.value) return
+  if (status === 'cancelled' && !window.confirm('Annuler cette réservation ?')) return
+  busy.value = true
+  error.value = ''
+  try {
+    const result = current.value ? await reservationsApi.update(current.value.id, status) : await reservationsApi.create(draft.value)
+    emit('save', result)
+    dialog.value?.close()
+  } catch (cause) { error.value = bookingError(cause) }
+  finally { busy.value = false }
 }
-
-function save(status = draft.value?.status) {
-  if (props.readOnly || !draft.value || !status) return
-  const name = draft.value.name.trim()
-  const party = Number(draft.value.party)
-  if (!name || !Number.isSafeInteger(party) || party < 1) return
-  emit('save', { ...draft.value, name, party, status })
-  close()
-}
-
-function changeStatus(next: ReservationStatus) {
-  if (!draft.value || !decisions[draft.value.status].includes(next) || !form.value?.reportValidity()) return
-  if (next === 'rejected' || next === 'cancelled') {
-    decision.value = next
-    return
-  }
-  save(next)
-}
-
-onDeactivated(close)
+onDeactivated(() => dialog.value?.close())
 defineExpose({ open })
 </script>
-
 <template>
-  <dialog ref="dialog" aria-labelledby="reservation-title">
+  <dialog ref="dialog" aria-labelledby="reservation-title" @cancel="busy && $event.preventDefault()">
     <header class="bar">
-      <h2 id="reservation-title">{{ title }}</h2>
-      <button class="flat" type="button" aria-label="Fermer" @click="close"><AppIcon name="x" /></button>
+      <h2 id="reservation-title">{{ current ? current.customer_name : 'Nouvelle réservation' }}</h2>
+      <button :disabled="busy" @click="dialog?.close()">Fermer</button>
     </header>
-    <template v-if="draft">
-      <template v-if="decision">
-        <p>{{ draft.name }} · {{ draft.date }} · {{ draft.time }}</p>
-        <p>Nouvel état · {{ statusLabels[decision] }}</p>
-        <button class="wide primary" type="button" @click="save(decision)">Valider dans la démo</button>
-        <button class="wide" type="button" @click="decision = undefined">Retour à la fiche</button>
-      </template>
-      <template v-else>
-        <small>{{ draft.id ? statusLabels[draft.status] : 'Ajout manuel' }} · Démonstration</small>
-        <dl v-if="readOnly" class="profile">
-          <div><dt>Nom</dt><dd>{{ draft.name }}</dd></div>
-          <div><dt>Contact</dt><dd>{{ draft.contact || 'Aucun contact' }}</dd></div>
-          <div><dt>Date et heure</dt><dd>{{ draft.date }} · {{ draft.time }}</dd></div>
-          <div><dt>Couverts</dt><dd>{{ draft.party }}</dd></div>
-          <div><dt>Table</dt><dd>{{ draft.table || 'Sans table' }}</dd></div>
-          <div><dt>Origine</dt><dd>{{ draft.source }}</dd></div>
-        </dl>
-        <form v-else ref="form" @submit.prevent="save()">
-          <label>Nom <input v-model="draft.name" type="text" pattern=".*\S.*" required /></label>
-          <label>Contact <input v-model.trim="draft.contact" type="text" placeholder="Téléphone, e-mail ou autre indication" /></label>
-          <label>Date <input v-model="draft.date" type="date" min="0001-01-01" max="9999-12-31" required /></label>
-          <div class="fields">
-            <label>Heure <input v-model="draft.time" type="time" required /></label>
-            <label>Couverts <input v-model.number="draft.party" type="number" min="1" step="1" inputmode="numeric" required /></label>
-          </div>
-          <label>Table (facultative) <input v-model.trim="draft.table" type="text" /></label>
-          <label>Origine
-            <select v-model="draft.source">
-              <option v-for="source in sources" :key="source">{{ source }}</option>
-            </select>
-          </label>
-          <button v-for="next in draft.id ? decisions[draft.status] : []" :key="next"
-            class="wide" :class="{ danger: next === 'cancelled' || next === 'rejected' }" type="button"
-            @click="changeStatus(next)">{{ decisionLabels[next] }}</button>
-          <button class="wide primary" type="submit">{{ draft.id ? 'Enregistrer les modifications' : 'Ajouter et confirmer' }}</button>
-        </form>
+    <template v-if="current">
+      <strong>{{ statusLabels[current.status] }} · {{ current.source === 'website' ? 'Site' : 'Téléphone' }}</strong>
+      <p>{{ current.booking_date }} à {{ current.service_time }} · {{ current.party_size }} pers.</p>
+      <p>{{ current.table_label || 'Sans table' }}</p>
+      <p>{{ current.customer_phone }} {{ current.customer_email }}</p>
+      <p>{{ current.notes }}</p>
+      <template v-if="!readOnly && current.status !== 'cancelled'">
+        <button v-if="current.status === 'pending'" class="wide primary" :disabled="busy" @click="save()">Confirmer</button>
+        <button class="wide danger" :disabled="busy" @click="save('cancelled')">Annuler la réservation</button>
       </template>
     </template>
+    <form v-else-if="!readOnly" @submit.prevent="save()">
+      <BookingFields :draft="draft" />
+      <button class="wide primary" :disabled="busy || draft.customer_name.length < 2">Ajouter et confirmer</button>
+    </form>
+    <p v-if="error" role="alert">{{ error }}</p>
   </dialog>
 </template>
-
 <style scoped>
 dialog {
   width: min(calc(100% - 24px), 400px);

@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { computed, onDeactivated, ref } from 'vue'
+import { computed, onDeactivated, onActivated, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import ManualReservationForm from './ManualReservationForm.vue'
+import { bookingError, reservationsApi, type Booking } from './reservations'
 import type { PublicSchedule } from './bookingApi'
 import { scheduleForDate, type ScheduleDraft } from './schedule'
 import {
-  createDemoReservations, formatDay, isActive, meal, monthStart, reservationCounts,
-  restaurantToday, shiftDay, shiftMonth, statusLabels, weekday, type Reservation,
+  formatDay, isActive, monthStart, reservationCounts,
+  restaurantToday, shiftDay, shiftMonth, statusLabels, weekday,
 } from './reservationDemo'
 
 const props = defineProps<{ readOnly: boolean; drafts: readonly ScheduleDraft[]; schedule?: PublicSchedule }>()
 const today = restaurantToday()
 const day = ref(today)
-const reservations = ref(createDemoReservations(today))
-let nextId = reservations.value.length + 1
+const reservations = ref<Booking[]>([])
+const failure = ref('')
+const loading = ref(false)
+const revision = ref(0)
 const monthly = ref(false)
-const meals = ['Journée', 'Midi', 'Soir'] as const
+const meals = ['Journée', '12:00', '13:30'] as const
 const mealFilter = ref<(typeof meals)[number]>('Journée')
 const pendingOnly = ref(false)
 const notice = ref('')
@@ -35,15 +38,20 @@ const month = computed(() => {
   for (let date = firstOfMonth.value; date < end; date = shiftDay(date, 1)) dates.push(date)
   return dates
 })
-const bookedDays = computed(() => new Set(reservations.value.filter(isActive).map(reservation => reservation.date)))
-const dailyReservations = computed(() => reservations.value.filter(reservation =>
-  reservation.date === day.value && (mealFilter.value === 'Journée' || meal(reservation) === mealFilter.value),
+const rows = computed(() => reservations.value.map(booking => ({
+  booking, date: booking.booking_date, time: booking.service_time,
+  party: booking.party_size, name: booking.customer_name, table: booking.table_label || '',
+  status: booking.status,
+})))
+const bookedDays = computed(() => new Set(rows.value.filter(isActive).map(reservation => reservation.date)))
+const dailyReservations = computed(() => rows.value.filter(reservation =>
+  reservation.date === day.value && (mealFilter.value === 'Journée' || reservation.time === mealFilter.value),
 ))
 const counts = computed(() => reservationCounts(dailyReservations.value))
 const groups = computed(() => meals.slice(1).map(title => ({
   title,
   reservations: dailyReservations.value
-    .filter(reservation => meal(reservation) === title && (!pendingOnly.value || reservation.status === 'pending'))
+    .filter(reservation => reservation.time === title && (!pendingOnly.value || reservation.status === 'pending'))
     .sort((first, second) => first.time.localeCompare(second.time)),
 })).filter(group => group.reservations.length))
 
@@ -78,30 +86,38 @@ function chooseDate() {
   dateDialog.value?.close()
 }
 
+watch([() => monthly.value ? firstOfMonth.value : week.value[0], monthly, revision], async (_, __, cleanup) => {
+  let active = true
+  cleanup(() => { active = false })
+  const dates = [...(monthly.value ? month.value : week.value)].sort((a,b) => Number(b === day.value) - Number(a === day.value))
+  loading.value = true
+  failure.value = ''
+  reservations.value = []
+  async function loadDays() {
+    while (active && dates.length && !failure.value) {
+      const date = dates.shift()!
+      try {
+        const result = await reservationsApi.list(date)
+        if (active) reservations.value.push(...(result.bookings ?? []))
+      } catch (cause) { if (active) failure.value = bookingError(cause) }
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, loadDays))
+  if (active) loading.value = false
+}, { immediate: true })
+let inactive = false
+onDeactivated(() => { inactive = true })
+onActivated(() => { if (inactive) revision.value++; inactive = false })
+
 function addReservation() {
-  reservationForm.value?.open({
-    id: 0,
-    name: '',
-    contact: '',
-    date: day.value,
-    time: mealFilter.value === 'Soir' ? '19:00' : '12:00',
-    party: 2,
-    table: '',
-    source: 'Téléphone',
-    status: 'confirmed',
-  })
+  reservationForm.value?.open(day.value, mealFilter.value === '13:30' ? '13:30' : '12:00')
 }
 
-function saveReservation(reservation: Reservation) {
-  if (props.readOnly) return
-  if (reservation.id === 0) {
-    reservations.value.push({ ...reservation, id: nextId++ })
-  } else {
-    reservations.value = reservations.value.map(entry => entry.id === reservation.id ? reservation : entry)
-  }
-  selectDay(reservation.date)
+function saveReservation(booking: Booking) {
+  selectDay(booking.booking_date)
   mealFilter.value = 'Journée'
-  notice.value = 'Réservation enregistrée dans la démo.'
+  notice.value = 'Réservation enregistrée.'
+  revision.value++
 }
 
 onDeactivated(() => dateDialog.value?.close())
@@ -112,10 +128,11 @@ onDeactivated(() => dateDialog.value?.close())
     <header class="bar title">
       <div>
         <h1>Réservations</h1>
-        <small>Démo · Données fictives en mémoire</small>
+        <small><button type="button" :disabled="loading" @click="revision++">{{ loading ? 'Chargement…' : 'Actualiser' }}</button></small>
       </div>
       <button v-if="!readOnly" type="button" class="primary" @click="addReservation"><AppIcon name="plus" /> Ajouter</button>
     </header>
+    <p v-if="failure" role="alert">Calendrier incomplet. {{ failure }}</p>
     <div :class="{ 'month-panel': monthly }">
       <div class="bar calendar-bar">
         <button class="flat arrow" type="button" :aria-label="monthly ? 'Mois précédent' : 'Semaine précédente'" @click="move(-1)">
@@ -178,8 +195,8 @@ onDeactivated(() => dateDialog.value?.close())
     <section v-for="group in groups" :key="group.title" :aria-label="'Service ' + group.title">
       <h3>{{ group.title }}</h3>
       <div class="booking-list">
-        <button v-for="reservation in group.reservations" :key="reservation.id" class="booking" type="button"
-          @click="reservationForm?.open(reservation)">
+        <button v-for="reservation in group.reservations" :key="reservation.booking.id" class="booking" type="button"
+          @click="reservationForm?.open(reservation.booking)">
           <span class="time">{{ reservation.time }}</span>
           <span class="guest">
             {{ reservation.name }}
@@ -189,7 +206,7 @@ onDeactivated(() => dateDialog.value?.close())
         </button>
       </div>
     </section>
-    <p v-if="!groups.length">Aucune réservation pour cette sélection.</p>
+    <p v-if="!loading && !failure && !groups.length">Aucune réservation pour cette sélection.</p>
 
     <ManualReservationForm ref="reservationForm" :read-only="readOnly" @save="saveReservation" />
     <dialog ref="dateDialog" aria-labelledby="select-date-title">

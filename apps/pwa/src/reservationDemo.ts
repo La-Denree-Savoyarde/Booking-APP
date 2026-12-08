@@ -52,7 +52,7 @@ export function formatDay(date: string, options: Intl.DateTimeFormatOptions) {
   return new Intl.DateTimeFormat('fr-FR', { ...options, timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'))
 }
 
-export function isActive(reservation: Reservation) {
+export function isActive(reservation: { status: ReservationStatus }) {
   return reservation.status !== 'cancelled' && reservation.status !== 'rejected'
 }
 
@@ -77,7 +77,7 @@ export function createDemoReservations(today: string): Reservation[] {
   ]
 }
 
-export function reservationCounts(reservations: readonly Reservation[]) {
+export function reservationCounts(reservations: readonly { status: ReservationStatus; party: number }[]) {
   const active = reservations.filter(isActive)
   const pending = active.filter(reservation => reservation.status === 'pending')
   const covers = active.reduce((sum, reservation) => sum + reservation.party, 0)

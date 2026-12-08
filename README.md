@@ -8,7 +8,7 @@ Sur l’écran de connexion, saisir l’identifiant `admin` ou `employee` et le 
 
 Après connexion, la barre du bas donne accès aux réservations et aux horaires. La carte est réservée au compte administrateur. L’icône de compte en haut à droite permet de consulter son rôle et de se déconnecter. Les liens utilisent Vue Router avec fragment.
 
-Les réservations sont simulées. Le calendrier propose une vue semaine et une vue mois. L’administrateur peut ajouter un dossier, saisir un contact libre et tester les décisions. L’employé consulte les dossiers en lecture seule. Utiliser uniquement des données fictives. Les modifications disparaissent à la déconnexion ou au rechargement.
+Le calendrier lit les réservations du serveur par date pour la semaine ou le mois affiché. Utiliser Actualiser pour récupérer les nouvelles demandes. L’administrateur peut créer une réservation téléphonique confirmée, confirmer une demande ou annuler une réservation. L’employé conserve la lecture seule dans le panneau. Les tables déjà attribuées sont affichées.
 
 La carte charge les plats visibles et masqués depuis le serveur. L’administrateur peut ajouter, modifier, masquer, publier ou supprimer un plat après confirmation. Les prix sont saisis en euros, puis envoyés en centimes. Le serveur enregistre le plat et applique la visibilité choisie sur le site public.
 
@@ -36,6 +36,14 @@ Un changement de rubrique place le plat à la fin de sa nouvelle rubrique. Les b
 Dans **Horaires**, toucher un jour pour modifier ses services et éventuellement les appliquer à d’autres jours. La publication remplace la semaine sur le serveur. Le panneau relit la semaine avant l’envoi pour conserver les autres jours et signaler les conflits détectés. Deux écritures simultanées restent possibles.
 
 Les congés sont publiés sur le site. Le calendrier accepte un glissement ou deux dates, y compris sur plusieurs mois. Un chevauchement déclenche un avertissement. Les horaires saisonniers restent des simulations en mémoire, distinctes de l’affichage publié. Ils disparaissent au rechargement ou à la déconnexion.
+
+### Réservation publique et Cloudflare Turnstile
+
+Le formulaire public est accessible sur `/#/reserver`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services proposés sont 12 h et 13 h 30.
+
+Appliquer la migration 00004 du back. Configurer `VITE_TURNSTILE_SITE_KEY` avant la compilation et `TURNSTILE_SECRET_KEY` uniquement côté serveur. Sans clé publique, le formulaire bloque l’envoi. Vérifier également la configuration des e-mails.
+
+Pour les liens d’annulation, régler `FRONTEND_BASE_URL` sur l’origine de la PWA et servir son index pour `/cancel/<token>`. Le client doit confirmer avant toute annulation.
 
 ## Prototype autonome
 

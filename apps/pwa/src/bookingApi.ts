@@ -15,6 +15,7 @@ export class ApiError extends Error {
       401: 'Votre session a expiré. Reconnectez-vous.',
       403: 'Ce compte ne dispose pas des droits administrateur.',
       404: 'Cette entrée est introuvable. Actualisez la page.',
+      429: 'Trop de demandes. Patientez avant de réessayer.',
     }[status] ?? 'Le serveur n’a pas pu traiter la demande.')
   }
 }
@@ -40,10 +41,13 @@ export async function request<T>(path: string, method = 'GET', body?: unknown, i
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null)
-    if (response.status === 401 && path.startsWith('/admin/')) {
+    if (response.status === 401 && (path.startsWith('/admin/') || path.startsWith('/staff/'))) {
       window.dispatchEvent(new Event('booking-session-expired'))
     }
-    throw new ApiError(response.status, typeof data?.error === 'string' ? data.error : '')
+    const error = new ApiError(response.status, typeof data?.error === 'string' ? data.error : '')
+    const delay = Number(response.headers.get('Retry-After'))
+    if (response.status === 429 && delay > 0) error.message = 'Trop de demandes. Réessayez dans ' + Math.ceil(delay) + ' s.'
+    throw error
   }
   if (response.status === 204) return undefined as T
   try {
