@@ -1,8 +1,27 @@
-# Booking APP — La Denrée Savoyarde
+# La Denrée Savoyarde
 
-## Panel Ionic Vue et Booking API
+Le dépôt contient deux applications Vue et Ionic. Les maquettes et le brief sont dans [docs](./docs).
 
-Appliquer les migrations de Booking-API, puis démarrer le back sur le port 8080. Depuis la racine du front, lancer `pnpm install` puis `pnpm dev`. Avec `VITE_BOOKING_API_BASE_URL=/api/v1`, Vite transfère les appels vers `http://localhost:8080`. Pour un autre port, renseigner `VITE_BOOKING_API_PROXY_TARGET` dans `apps/pwa/.env.local`. En production, servir `/api/v1` sous la même origine que le front ou renseigner une URL d’API complète dont le site est compatible avec le cookie de session `SameSite=Lax`. Pour une origine distincte, l’ajouter à `CORS_ALLOWED_ORIGINS` dans Booking-API.
+| Application | Développement | Contenu |
+| --- | --- | --- |
+| Site public | http://localhost:5173 | Restaurant, carte, réservation et annulation par lien |
+| PWA du personnel | http://localhost:5174 | Connexion, calendrier, réservations téléphoniques, carte et horaires |
+
+Les vues et composants appartiennent à leur application. Les fonctions communes sont dans `packages/shared`. Chaque application déclare ses routes dans `src/main.ts`.
+
+## Développement
+
+Démarrer Booking-API avec ses migrations sur le port 8080. À la racine, lancer `pnpm install` puis `pnpm dev`. Pour une seule application, utiliser `pnpm dev:site` ou `pnpm dev:pwa`. Lancer les tests avec `pnpm test`.
+
+Chaque application possède son propre fichier `.env.local` (voir `.env.example`). Vite transmet `/api/v1` au backend. Adapter `VITE_BOOKING_API_PROXY_TARGET` si nécessaire.
+
+## VPS OVH
+
+Lancer `pnpm build`. Servir `apps/site/dist` à la racine du domaine public et `apps/pwa/dist` sur un sous-domaine distinct en HTTPS. Les deux fichiers `.env.production` définissent `VITE_BOOKING_API_BASE_URL=https://api.ladenreesavoyarde.fr/api/v1`. Vite intègre cette adresse à la compilation. Pour la remplacer localement en production, utiliser `.env.production.local` puis recompiler. Sur le site, servir `index.html` pour `/cancel/<token>`. Ajouter le domaine HTTPS exact de la PWA aux origines CORS autorisées dans Booking-API avant la mise en ligne.
+
+Si l’ancienne PWA était installée sur le domaine public, prévoir le retrait de son service worker et la réinstallation sur le domaine du personnel.
+
+## Espace du personnel
 
 Sur l’écran de connexion, saisir l’identifiant `admin` ou `employee` et le mot de passe utilisé lors de la création de ce compte dans Booking-API. Le compte administrateur demande un code à six chiffres transmis par le back. La session utilise le cookie HttpOnly émis par le serveur.
 
@@ -41,9 +60,9 @@ Les congés sont publiés sur le site. Le calendrier accepte un glissement ou de
 
 Le formulaire public est accessible sur `/#/reserver`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services proposés sont 12 h et 13 h 30.
 
-Appliquer la migration 00004 du back. Configurer `VITE_TURNSTILE_SITE_KEY` avant la compilation et `TURNSTILE_SECRET_KEY` uniquement côté serveur. Sans clé publique, le formulaire bloque l’envoi. Vérifier également la configuration des e-mails.
+Appliquer la migration 00004 du back. Configurer `VITE_TURNSTILE_SITE_KEY` dans le site avant la compilation et `TURNSTILE_SECRET_KEY` uniquement côté serveur. Sans clé publique, le formulaire bloque l’envoi. Vérifier également la configuration des e-mails.
 
-Pour les liens d’annulation, régler `FRONTEND_BASE_URL` sur l’origine de la PWA et servir son index pour `/cancel/<token>`. Le client doit confirmer avant toute annulation.
+Pour les liens d’annulation, régler `FRONTEND_BASE_URL` sur l’origine du site public et servir son index pour `/cancel/<token>`. Le client doit confirmer avant toute annulation.
 
 ## Prototype autonome
 
@@ -51,11 +70,11 @@ Les fichiers ci-dessous décrivent la maquette indépendante de la PWA connecté
 
 ### Livrables
 
-- [index.html](./index.html) — prototype interactif autonome
-- [Ecrans.pdf](./Ecrans.pdf) — maquettes responsive avec sommaire
-- [Cahier.pdf](./Cahier.pdf) — cahier des charges métier
-- [PNG/](./PNG/) — aperçus mobile, tablette et ordinateur
-- [Dossier.zip](./Dossier.zip) — archive complète
+- [index.html](./docs/index.html) — prototype interactif autonome
+- [Ecrans.pdf](./docs/Ecrans.pdf) — maquettes responsive avec sommaire
+- [Cahier.pdf](./docs/Cahier.pdf) — cahier des charges métier
+- [PNG/](./docs/PNG/) — aperçus mobile, tablette et ordinateur
+- [Dossier.zip](./docs/Dossier.zip) — archive complète
 
 Les données affichées sont fictives. Le prototype ne contacte aucun serveur et n'envoie aucune notification. Le code de démonstration 2FA est `123456`.
 

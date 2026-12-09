@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onDeactivated, ref, shallowRef } from 'vue'
-import AppIcon from './AppIcon.vue'
-import './adminForms.css'
-import { categories, categoryOf, moveOrders, nextOrder, type Category } from './menuOrder'
-import { createMenuApi, type MenuItem } from './menuApi'
+import AppIcon from '../components/AppIcon.vue'
+import '../adminForms.css'
+import { categories, categoryOf, moveOrders, nextOrder, type Category } from '../../../../packages/shared/menuOrder'
+import { createMenuApi, type MenuItem } from '../menuApi'
 
 const formatPrice = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
 const sortItems = (items: MenuItem[]) => [...items].sort((a, b) =>

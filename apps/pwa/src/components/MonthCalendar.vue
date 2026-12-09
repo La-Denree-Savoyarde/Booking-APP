@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { PublicSchedule } from './bookingApi'
-import { dayStatusLabels, scheduleForDate, type ScheduleDraft } from './schedule'
+import type { PublicSchedule } from '../bookingApi'
+import { dayStatusLabels, scheduleForDate, type ScheduleDraft } from '../schedule'
 
 const props = defineProps<{ drafts: readonly ScheduleDraft[]; schedule?: PublicSchedule }>()
 const day = defineModel<string>({ required: true })

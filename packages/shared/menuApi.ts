@@ -1,0 +1,45 @@
+import { request } from './api'
+
+export type MenuItemInput = {
+  title: string
+  price_cents: number
+  is_visible: boolean
+  description?: string
+  display_order?: number
+}
+
+export type MenuItem = MenuItemInput & { id: string }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function isMenuItem(value: unknown): value is MenuItem {
+  return isRecord(value)
+    && typeof value.id === 'string' && value.id.length > 0
+    && typeof value.title === 'string'
+    && typeof value.price_cents === 'number'
+    && Number.isSafeInteger(value.price_cents) && value.price_cents >= 0
+    && typeof value.is_visible === 'boolean'
+    && (value.description === undefined || typeof value.description === 'string')
+    && (value.display_order === undefined || Number.isInteger(value.display_order))
+}
+
+export function parseMenu(result: unknown): MenuItem[] {
+  if (!isRecord(result)) throw new Error('Le serveur a renvoyé un format de carte inattendu.')
+
+  const items = Object.values(result).flatMap((group: unknown) => {
+    if (!Array.isArray(group) || !group.every(isMenuItem)) {
+      throw new Error('Le serveur a renvoyé un format de carte inattendu.')
+    }
+    return group
+  })
+  if (new Set(items.map(item => item.id)).size !== items.length) {
+    throw new Error('Le serveur a renvoyé plusieurs entrées pour un même plat.')
+  }
+  return items
+}
+
+export async function listPublicMenu() {
+  return parseMenu(await request<unknown>('/menu', 'GET', undefined, true))
+}

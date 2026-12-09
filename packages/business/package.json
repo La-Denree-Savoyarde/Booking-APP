@@ -1,6 +1,0 @@
-{
-  "name": "@booking/business",
-  "private": true,
-  "type": "module",
-  "exports": "./src/dashboard.ts"
-}

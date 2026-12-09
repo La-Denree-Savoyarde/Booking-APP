@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
-import PeriodPicker from './PeriodPicker.vue'
-import './adminForms.css'
-import { bookingApi, type Closure, type PublicSchedule } from './bookingApi'
-import { hasOverlap, intervalsForDay as forDay, mergeWeek, overlappingClosures, scheduleForDate, type Interval, type ScheduleDraft } from './schedule'
+import PeriodPicker from '../components/PeriodPicker.vue'
+import '../adminForms.css'
+import { bookingApi, type Closure, type PublicSchedule } from '../bookingApi'
+import { hasOverlap, intervalsForDay as forDay, mergeWeek, overlappingClosures, scheduleForDate, type Interval, type ScheduleDraft } from '../schedule'
 
 const props = defineProps<{admin:boolean; scheduleError:string}>()
 defineEmits<{reload:[]}>()

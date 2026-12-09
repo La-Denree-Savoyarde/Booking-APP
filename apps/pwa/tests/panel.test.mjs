@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { categories, categoryOf, moveOrders, nextOrder } from '../src/menuOrder.ts'
+import { categories, categoryOf, moveOrders, nextOrder } from '../../../packages/shared/menuOrder.ts'
 import { hasOverlap, overlappingClosures, scheduleForDate } from '../src/schedule.ts'
 
 const item = (id, display_order) => ({ id, display_order })

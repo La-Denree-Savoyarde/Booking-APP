@@ -3,8 +3,12 @@
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "scripts": {
-    "dev": "pnpm --filter @booking/pwa dev",
-    "build": "pnpm --filter @booking/pwa build",
-    "preview": "pnpm --filter @booking/pwa preview"
-  }
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "dev:site": "pnpm --filter @booking/site dev",
+    "dev:pwa": "pnpm --filter @booking/pwa dev",
+    "build": "pnpm -r build",
+    "test": "pnpm --filter @booking/pwa test",
+    "preview": "pnpm --parallel --filter \"./apps/*\" preview"
+  },
+  "type": "module"
 }

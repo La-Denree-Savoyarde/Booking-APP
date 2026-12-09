@@ -5,7 +5,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 const isWslOnWindowsDrive = Boolean(process.env.WSL_DISTRO_NAME) && /^\/mnt\/[a-z]\//i.test(process.cwd())
 
 export default defineConfig(({ mode }) => ({
+  preview: { port: 4174 },
   server: {
+    port: 5174,
     watch: isWslOnWindowsDrive ? { usePolling: true, interval: 500 } : undefined,
     proxy: {
       '/api/v1': {

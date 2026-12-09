@@ -11,6 +11,7 @@ test('contrat des réservations publiques et du personnel', async t => {
   })
   t.after(() => server.close())
   const { reservationsApi: api, newBooking } = await server.ssrLoadModule('/src/reservations.ts')
+  const { reservationsApi: site } = await server.ssrLoadModule('/@fs/' + fileURLToPath(new URL('../../site/src/reservations.ts', import.meta.url)).replaceAll('\\', '/'))
   const draft = newBooking('2030-01-02')
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -19,11 +20,11 @@ test('contrat des réservations publiques et du personnel', async t => {
     if (url.endsWith('/limited')) return new Response('', { status: 429, headers: { 'Retry-After': '45' } })
     return Response.json({})
   })
-  await api.reserve(draft, 'challenge', false)
+  await site.reserve(draft, 'challenge', false)
   await api.create(draft)
   await api.list(draft.booking_date)
   await api.update('id', 'confirmed')
-  await api.cancel('token')
+  await site.cancel('token')
   assert.deepEqual(calls.map(c => [c.method, c.url, c.credentials]), [
     ['POST', '/api/v1/bookings', 'omit'],
     ['POST', '/api/v1/staff/bookings', 'include'],

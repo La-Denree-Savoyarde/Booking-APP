@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { services, type newBooking } from './reservations'
-import { restaurantToday } from './reservationDemo'
+import { services, type newBooking } from '../reservations'
+import { restaurantToday } from '../reservationDemo'
 defineProps<{ draft: ReturnType<typeof newBooking>; customer?: boolean }>()
 </script>
 <template>

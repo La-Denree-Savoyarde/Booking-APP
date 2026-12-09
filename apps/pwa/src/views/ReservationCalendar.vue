@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, onDeactivated, onActivated, ref, watch } from 'vue'
-import AppIcon from './AppIcon.vue'
-import ManualReservationForm from './ManualReservationForm.vue'
-import { bookingError, reservationsApi, type Booking } from './reservations'
-import type { PublicSchedule } from './bookingApi'
-import { scheduleForDate, type ScheduleDraft } from './schedule'
+import AppIcon from '../components/AppIcon.vue'
+import ManualReservationForm from '../components/ManualReservationForm.vue'
+import { bookingError, reservationsApi, type Booking } from '../reservations'
+import type { PublicSchedule } from '../bookingApi'
+import { scheduleForDate, type ScheduleDraft } from '../schedule'
 import {
   formatDay, isActive, monthStart, reservationCounts,
   restaurantToday, shiftDay, shiftMonth, statusLabels, weekday,
-} from './reservationDemo'
+} from '../reservationDemo'
 
 const props = defineProps<{ readOnly: boolean; drafts: readonly ScheduleDraft[]; schedule?: PublicSchedule }>()
 const today = restaurantToday()

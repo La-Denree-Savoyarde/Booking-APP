@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { hasOverlap, overlappingClosures } from './schedule'
-import { ApiError, bookingApi, type OpeningSlot, type PublicSchedule } from './bookingApi'
+import { hasOverlap, overlappingClosures } from '../schedule'
+import { ApiError, bookingApi, type OpeningSlot, type PublicSchedule } from '../bookingApi'
 
 const schedule = defineModel<PublicSchedule>({ required: true })
 const props = defineProps<{ mode: 'weekly' | 'closure'; day: string }>()

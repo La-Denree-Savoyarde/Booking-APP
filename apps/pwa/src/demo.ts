@@ -1,4 +1,4 @@
-import type { Reservation } from '@booking/business'
+import type { Reservation } from './dashboard'
 import { scheduleForDate, type ScheduleDraft } from './schedule'
 import type { PublicSchedule } from './bookingApi'
 

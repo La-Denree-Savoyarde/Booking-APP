@@ -1,34 +1,11 @@
 import { request, ApiError } from './bookingApi'
-
-export type MenuItemInput = {
-  title: string
-  price_cents: number
-  is_visible: boolean
-  description?: string
-  display_order?: number
-}
-
-export type MenuItem = MenuItemInput & { id: string }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isMenuItem(value: unknown): value is MenuItem {
-  return isRecord(value)
-    && typeof value.id === 'string' && value.id.length > 0
-    && typeof value.title === 'string'
-    && typeof value.price_cents === 'number'
-    && Number.isSafeInteger(value.price_cents) && value.price_cents >= 0
-    && typeof value.is_visible === 'boolean'
-    && (value.description === undefined || typeof value.description === 'string')
-    && (value.display_order === undefined || Number.isInteger(value.display_order))
-}
+import { isMenuItem, parseMenu, listPublicMenu, type MenuItemInput, type MenuItem } from '../../../packages/shared/menuApi'
+export type { MenuItemInput, MenuItem } from '../../../packages/shared/menuApi'
 
 export function createMenuApi() {
-  async function menuRequest(path = '', method = 'GET', item?: MenuItemInput, publicMenu = false) {
+  async function menuRequest(path = '', method = 'GET', item?: MenuItemInput) {
     try {
-      return await request<unknown>(publicMenu ? '/menu' : '/admin/menu' + path, method, item, publicMenu)
+      return await request<unknown>('/admin/menu' + path, method, item)
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 400) throw new Error('Le serveur a refusé les données du plat.')
       throw cause
@@ -47,25 +24,9 @@ export function createMenuApi() {
     return result
   }
 
-  async function list(publicMenu = false): Promise<MenuItem[]> {
-    const result = await menuRequest('', 'GET', undefined, publicMenu)
-    if (!isRecord(result)) throw new Error('Le serveur a renvoyé un format de carte inattendu.')
-
-    const items = Object.values(result).flatMap((group: unknown) => {
-      if (!Array.isArray(group) || !group.every(isMenuItem)) {
-        throw new Error('Le serveur a renvoyé un format de carte inattendu.')
-      }
-      return group
-    })
-    if (new Set(items.map(item => item.id)).size !== items.length) {
-      throw new Error('Le serveur a renvoyé plusieurs entrées pour un même plat.')
-    }
-    return items
-  }
-
   return {
-    list: () => list(),
-    listPublic: () => list(true),
+    list: async () => parseMenu(await menuRequest()),
+    listPublic: listPublicMenu,
     add: (item: MenuItemInput) => write('', 'POST', item),
     update,
     remove: (id: string) => menuRequest('/' + encodeURIComponent(id), 'DELETE'),

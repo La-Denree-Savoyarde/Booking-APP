@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, onDeactivated } from 'vue'
 import BookingFields from './BookingFields.vue'
-import { bookingError, newBooking, reservationsApi, type Booking, type Status } from './reservations'
-import { statusLabels } from './reservationDemo'
+import { bookingError, newBooking, reservationsApi, type Booking, type Status } from '../reservations'
+import { statusLabels } from '../reservationDemo'
 
 const props = defineProps<{ readOnly: boolean }>()
 const emit = defineEmits<{ save: [Booking] }>()

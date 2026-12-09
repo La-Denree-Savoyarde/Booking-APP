@@ -5,10 +5,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
-    "@booking/business": "workspace:*",
     "@ionic/vue": "^8.0.0",
     "ionicons": "^7.0.0",
     "vue": "^3.5.0",
