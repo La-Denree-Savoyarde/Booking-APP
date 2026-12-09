@@ -1,4 +1,4 @@
-name: Frontend OVH
+name: OVH frontend
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
 
-      - name: Compiler le site et la PWA
+      - name: Build the public site and staff PWA
         env:
           VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY || secrets.VITE_TURNSTILE_SITE_KEY }}
           VITE_GOOGLE_MAPS_EMBED_KEY: ${{ vars.VITE_GOOGLE_MAPS_EMBED_KEY || secrets.VITE_GOOGLE_MAPS_EMBED_KEY }}
@@ -38,11 +38,11 @@ jobs:
           test -s apps/pwa/dist/sw.js
           cp apps/site/retire-old-worker.js apps/site/dist/sw.js
           if [ "$GITHUB_EVENT_NAME" = push ] && [ -z "$VITE_TURNSTILE_SITE_KEY" ]; then
-            echo "::error::Configurer VITE_TURNSTILE_SITE_KEY dans GitHub pour activer les réservations."
+            echo "::error::Set VITE_TURNSTILE_SITE_KEY in GitHub Actions to enable reservations."
             exit 1
           fi
 
-      - name: Déployer la PWA du personnel
+      - name: Deploy the staff PWA
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -54,7 +54,7 @@ jobs:
           target: "/opt/lds/pwa/dist"
           overwrite: true
 
-      - name: Déployer le site public
+      - name: Deploy the public site
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: appleboy/scp-action@v0.1.7
         with:
