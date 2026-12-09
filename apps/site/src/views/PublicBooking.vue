@@ -4,7 +4,7 @@ import { IonApp, IonContent, IonPage } from '@ionic/vue'
 import { useRoute } from 'vue-router'
 import { ApiError, getSchedule, type PublicSchedule } from '../../../../packages/shared/api'
 import LanguageButton from '../components/LanguageButton.vue'
-import { english, t } from '../publicLanguage'
+import { english, t, pathFor } from '../publicLanguage'
 import { services } from '../reservations'
 import ReservationTurnstile from '../components/ReservationTurnstile.vue'
 import { monthStart, restaurantToday, shiftDay, shiftMonth, weekday } from '../../../../packages/shared/dates'
@@ -116,7 +116,7 @@ async function submit() {
 </script>
 <template>
 <IonApp><IonPage><IonContent class="paper"><main class="public-booking">
-<header><RouterLink to="/">La Denrée Savoyarde</RouterLink><LanguageButton /></header>
+<header><RouterLink :to="pathFor('home')">La Denrée Savoyarde</RouterLink><LanguageButton /></header>
 <h1>{{ cancellation ? t('Annuler ma réservation','Cancel my booking') : t('Réserver une table','Book a table') }}</h1>
 <p v-if="success" role="status">{{ success }}</p>
 <form v-else @submit.prevent="advance">

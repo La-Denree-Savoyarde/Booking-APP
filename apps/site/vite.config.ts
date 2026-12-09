@@ -4,6 +4,7 @@ import { defineConfig, loadEnv } from 'vite'
 const isWslOnWindowsDrive = Boolean(process.env.WSL_DISTRO_NAME) && /^\/mnt\/[a-z]\//i.test(process.cwd())
 
 export default defineConfig(({ mode }) => ({
+  build: { cssCodeSplit: false },
   server: {
     watch: isWslOnWindowsDrive ? { usePolling: true, interval: 500 } : undefined,
     proxy: {

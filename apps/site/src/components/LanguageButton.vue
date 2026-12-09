@@ -1,9 +1,19 @@
 <script setup lang="ts">
-import { english, toggleLanguage } from '../publicLanguage'
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import { english } from '../publicLanguage'
+import { pages, type Page } from '../seo'
+const route = useRoute()
+const target = computed(() => ({
+  path: route.meta.page === 'cancel'
+    ? (english.value ? '' : '/en') + '/cancel/' + encodeURIComponent(String(route.params.token))
+    : pages[route.meta.page as Page][english.value ? 'fr' : 'en'][0],
+  hash: route.hash,
+}))
 </script>
 
 <template>
-  <button type="button" @click="toggleLanguage" :aria-label="english ? 'Passer en français' : 'Switch to English'">
+  <RouterLink :to="target" :hreflang="english ? 'fr' : 'en'" :aria-label="english ? 'Passer en français' : 'Switch to English'">
     <slot>{{ english ? 'FR' : 'EN' }}</slot>
-  </button>
+  </RouterLink>
 </template>

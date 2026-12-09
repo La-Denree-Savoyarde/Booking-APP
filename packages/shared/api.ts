@@ -18,12 +18,13 @@ export class ApiError extends Error {
 const baseUrl = (import.meta.env.VITE_BOOKING_API_BASE_URL?.trim()
   || import.meta.env.VITE_MENU_API_BASE_URL?.trim() || '/api/v1').replace(/\/+$/, '')
 
-export async function request<T>(path: string, method = 'GET', body?: unknown, isPublic = false): Promise<T> {
+export async function request<T>(path: string, method = 'GET', body?: unknown, isPublic = false, signal?: AbortSignal): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' })
   if (body !== undefined) headers.set('Content-Type', 'application/json')
   let response: Response
   try {
     response = await fetch(baseUrl + path, {
+      signal,
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -52,4 +53,4 @@ export async function request<T>(path: string, method = 'GET', body?: unknown, i
   }
 }
 
-export const getSchedule = () => request<PublicSchedule>('/schedule/status', 'GET', undefined, true)
+export const getSchedule = (signal?: AbortSignal) => request<PublicSchedule>('/schedule/status', 'GET', undefined, true, signal)

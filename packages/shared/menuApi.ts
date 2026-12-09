@@ -40,6 +40,6 @@ export function parseMenu(result: unknown): MenuItem[] {
   return items
 }
 
-export async function listPublicMenu() {
-  return parseMenu(await request<unknown>('/menu', 'GET', undefined, true))
+export async function listPublicMenu(signal?: AbortSignal) {
+  return parseMenu(await request<unknown>('/menu', 'GET', undefined, true, signal))
 }

@@ -17,7 +17,7 @@ Chaque application possède son propre fichier `.env.local` (voir `.env.example`
 
 ## VPS OVH
 
-Lancer `pnpm build`. Servir `apps/site/dist` à la racine du domaine public et `apps/pwa/dist` sur un sous-domaine distinct en HTTPS. Les deux fichiers `.env.production` définissent `VITE_BOOKING_API_BASE_URL=https://api.ladenreesavoyarde.fr/api/v1`. Vite intègre cette adresse à la compilation. Pour la remplacer localement en production, utiliser `.env.production.local` puis recompiler. Sur le site, servir `index.html` pour `/cancel/<token>`. Ajouter le domaine HTTPS exact de la PWA aux origines CORS autorisées dans Booking-API avant la mise en ligne.
+Lancer `pnpm build`. Servir `apps/site/dist` à la racine du domaine public et `apps/pwa/dist` sur un sous-domaine distinct en HTTPS. Les deux fichiers `.env.production` définissent `VITE_BOOKING_API_BASE_URL=https://api.ladenreesavoyarde.fr/api/v1`. Vite intègre cette adresse à la compilation. Pour la remplacer localement en production, utiliser `.env.production.local` puis recompiler. Sur le site, servir `/cancel/index.html` pour `/cancel/<token>`. Ajouter le domaine HTTPS exact de la PWA aux origines CORS autorisées dans Booking-API avant la mise en ligne.
 
 Si l’ancienne PWA était installée sur le domaine public, prévoir le retrait de son service worker et la réinstallation sur le domaine du personnel.
 
@@ -58,11 +58,11 @@ Les congés sont publiés sur le site. Le calendrier accepte un glissement ou de
 
 ### Réservation publique et Cloudflare Turnstile
 
-Le formulaire public est accessible sur `/#/reserver`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services proposés sont 12 h et 13 h 30.
+Le formulaire public est accessible sur `/reserver/`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services proposés sont 12 h et 13 h 30.
 
 Appliquer la migration 00004 du back. Configurer `VITE_TURNSTILE_SITE_KEY` dans le site avant la compilation et `TURNSTILE_SECRET_KEY` uniquement côté serveur. Sans clé publique, le formulaire bloque l’envoi. Vérifier également la configuration des e-mails.
 
-Pour les liens d’annulation, régler `FRONTEND_BASE_URL` sur l’origine du site public et servir son index pour `/cancel/<token>`. Le client doit confirmer avant toute annulation.
+Pour les liens d’annulation, régler `FRONTEND_BASE_URL` sur l’origine du site public et servir `/cancel/index.html` pour `/cancel/<token>`. Le client doit confirmer avant toute annulation.
 
 ## Prototype autonome
 
@@ -91,3 +91,33 @@ Les pull requests vers `main` lancent les tests et les deux compilations. Un pus
 Avant le premier déploiement, préparer ces dossiers avec les droits d’écriture pour `deploy`, configurer les domaines et HTTPS, puis autoriser l’origine de la PWA dans Booking-API. Le site publie un script de retrait à l’ancienne adresse `/sw.js` pour désinstaller le service worker du personnel sur le domaine public.
 
 Conserver les secrets GitHub `VPS_HOST` et `VPS_SSH_KEY`. Définir la clé publique `VITE_TURNSTILE_SITE_KEY` dans les variables ou secrets Actions. Son absence bloque le déploiement pour éviter de publier un formulaire inutilisable. La variable `VITE_GOOGLE_MAPS_EMBED_KEY` est facultative. La clé secrète Turnstile reste exclusivement sur le backend.
+
+## Référencement et pré-rendu
+
+La compilation du site produit six pages HTML, un plan de site XML, un manifeste et une page d’annulation non indexable. Les liens historiques en `/#/...` restent utilisables avec JavaScript. Le site sert les mêmes informations aux visiteurs et aux robots.
+
+| Français | Anglais |
+| --- | --- |
+| `/` | `/en/` |
+| `/plats/` | `/en/menu/` |
+| `/reserver/` | `/en/book/` |
+
+Le pré-rendu lit uniquement la carte publique et les horaires publiés à la compilation. Si l’API est indisponible, les pages indiquent comment joindre le restaurant. Le navigateur recharge les données à chaque ouverture. Relancer la compilation après une modification importante pour actualiser la version sans JavaScript. Le formulaire interactif et l’annulation nécessitent JavaScript.
+
+Sur le VPS, servir en priorité les fichiers et les index de répertoires. Les liens d’annulation doivent recevoir la page dédiée, avec son en-tête de confidentialité. Exemple à intégrer dans le serveur Nginx du site public, en conservant les règles existantes pour les autres services.
+
+```nginx
+index index.html;
+location ~ ^/(en/)?cancel/ {
+    add_header X-Robots-Tag "noindex, nofollow" always;
+    add_header Referrer-Policy "no-referrer" always;
+    try_files /cancel/index.html =404;
+}
+location = /lieu { return 301 "/#visit-title"; }
+location = /acces { return 301 "/#visit-title"; }
+location / { try_files $uri $uri/ =404; }
+```
+
+Servir le manifeste avec le type `application/manifest+json`. Rediriger la variante www vers le domaine canonique en conservant le chemin. Sur le sous-domaine du personnel, ajouter `X-Robots-Tag: noindex, nofollow`. Le fichier robots de la PWA autorise la lecture de cette directive. L’authentification reste indispensable.
+
+Après publication, vérifier les six URL et soumettre `https://ladenreesavoyarde.fr/sitemap.xml` aux consoles de recherche. Les coordonnées et les descriptions sont celles du site. Vérifier leur cohérence avec la fiche établissement.

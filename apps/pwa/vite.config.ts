@@ -22,6 +22,12 @@ export default defineConfig(({ mode }) => ({
         name: 'La Denrée Savoyarde · Panel admin',
         short_name: 'La Denrée',
         lang: 'fr',
+        id: '/',
+        start_url: '/',
+        scope: '/',
+        icons: [192, 512].map(size => ({
+          src: '/icon-' + size + '.png', sizes: size + 'x' + size, type: 'image/png',
+        })),
         display: 'standalone',
         theme_color: '#132f39',
         background_color: '#f4f6f5',

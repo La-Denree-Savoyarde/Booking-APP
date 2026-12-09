@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { inject, computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { bookOutline, calendarOutline, locationOutline, menuOutline, navigateOutline } from 'ionicons/icons'
 import homeReference from '../assets/home-reference.jpg'
@@ -14,10 +14,12 @@ import { getSchedule, type PublicSchedule } from '../../../../packages/shared/ap
 import { listPublicMenu, type MenuItem } from '../../../../packages/shared/menuApi'
 import { categories, categoryOf } from '../../../../packages/shared/menuOrder'
 import LanguageButton from '../components/LanguageButton.vue'
-import { t } from '../publicLanguage'
+import { address as restaurantAddress, faq } from '../seo'
+import { t, english, pathFor } from '../publicLanguage'
 const route = useRoute()
-const items = ref<MenuItem[]>([])
-const schedule = ref<PublicSchedule>()
+const snapshot = inject<{ items: MenuItem[], schedule?: PublicSchedule } | null>('snapshot', null)
+const items = ref<MenuItem[]>(snapshot?.items ?? [])
+const schedule = ref<PublicSchedule | undefined>(snapshot?.schedule)
 const loading = ref(false)
 const failed = ref(false)
 let revision = 0
@@ -26,17 +28,17 @@ async function load() {
   failed.value = false
   loading.value = true
   try {
-    if (route.name === 'dishes') {
+    if (route.meta.page === 'dishes') {
       const data = await listPublicMenu()
       if (id === revision) items.value = data.filter(x => x.is_visible).sort((a,b) => (a.display_order ?? 0) - (b.display_order ?? 0))
-    } else if (route.name === 'home') {
+    } else if (route.meta.page === 'home') {
       const data = await getSchedule()
       if (id === revision) schedule.value = data
     }
   } catch { if (id === revision) failed.value = true }
   finally { if (id === revision) loading.value = false }
 }
-watch(() => route.name, load, { immediate: true })
+if (!import.meta.env.SSR) watch(() => route.meta.page, load, { immediate: true })
 const groups = computed(() => [...categories, undefined].map((category,i) => ({
   id: 'menu-section-' + i,
   name: t(category ?? 'Autres propositions', ['Starters','Mains','Sides','Desserts','Other dishes'][i]),
@@ -48,7 +50,7 @@ function jumpToGroup(id: string) {
   heading?.scrollIntoView({ block: 'start' })
 }
 const showMap = ref(false)
-const restaurantAddress = '12 rue de l’Église'
+
 const pin = '46.370112,6.327297'
 const directions = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(pin)
 const mapPlace = encodeURIComponent('La Denrée Savoyarde, ' + restaurantAddress + ', 74140 Yvoire')
@@ -56,7 +58,7 @@ const mapKey = import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY?.trim()
 const mapUrl = mapKey
   ? 'https://www.google.com/maps/embed/v1/place?key=' + encodeURIComponent(mapKey) + '&q=' + mapPlace
   : 'https://maps.google.com/maps?q=' + mapPlace + '&z=16&output=embed'
-const villagePhoto = import.meta.glob('../assets/yvoire{jpg,jpeg,webp,png}', { eager: true, import: 'default', query: '?url' })
+const villagePhoto = import.meta.glob('../assets/yvoire.{jpg,jpeg,webp,png}', { eager: true, import: 'default', query: '?url' })
 const villagePhotoUrl = Object.values(villagePhoto)[0] as string | undefined
 const week = computed(() => [1, 2, 3, 4, 5, 6, 0].map(index => {
   const label = new Intl.DateTimeFormat(t('fr', 'en'), { weekday: 'long', timeZone: 'UTC' })
@@ -79,8 +81,7 @@ function formatDate(date: string) {
     .format(new Date(date + 'T00:00:00Z'))
 }
 watch(() => route.fullPath, async () => {
-  if (route.name !== 'home') return
-  if (route.name !== 'home' || route.hash !== '#visit-title') return
+  if (route.meta.page !== 'home' || route.hash !== '#visit-title') return
   await nextTick()
   goToVisit()
 }, { immediate: true, flush: 'post' })
@@ -91,25 +92,25 @@ function goToVisit() {
 }
 </script>
 <template>
-<IonApp><IonPage><IonContent :key="String(route.name)" class="paper">
-<header class="site-header" :class="{ 'on-photo': route.name === 'home' }">
-  <RouterLink class="brand" to="/" :aria-label="t('La Denrée Savoyarde, accueil', 'La Denrée Savoyarde, home')">
+<IonApp><IonPage><IonContent :key="String(route.meta.page)" class="paper">
+<header class="site-header" :class="{ 'on-photo': route.meta.page === 'home' }">
+  <RouterLink class="brand" :to="pathFor('home')" :aria-label="t('La Denrée Savoyarde, accueil', 'La Denrée Savoyarde, home')">
     <span class="logo" aria-hidden="true"><img :src="logoPhoto" alt="" /></span>
   </RouterLink>
   <div class="header-actions">
     <LanguageButton>FR / EN</LanguageButton>
-    <details class="site-menu" :key="String(route.name)">
-      <summary :aria-label="t('Ouvrir le menu','Open navigation')"><IonIcon :icon="menuOutline" /></summary>
+    <details class="site-menu" :key="String(route.meta.page)">
+      <summary :aria-label="t('Ouvrir le menu','Open navigation')"><span v-if="snapshot" aria-hidden="true">☰</span><IonIcon v-else :icon="menuOutline" /></summary>
       <div>
-        <RouterLink to="/plats">{{ t('La carte','Menu') }}</RouterLink>
-        <RouterLink :to="{ name: 'home', hash: '#visit-title' }">{{ t('Nous trouver','Find us') }}</RouterLink>
-        <RouterLink to="/reserver">{{ t('Réserver une table','Book a table') }}</RouterLink>
+        <RouterLink :to="pathFor('dishes')">{{ t('La carte','Menu') }}</RouterLink>
+        <RouterLink :to="{ path: pathFor('home'), hash: '#visit-title' }">{{ t('Nous trouver','Find us') }}</RouterLink>
+        <RouterLink :to="pathFor('booking')">{{ t('Réserver une table','Book a table') }}</RouterLink>
       </div>
     </details>
   </div>
 </header>
-<main :class="{ shell: route.name !== 'home' }">
-<template v-if="route.name === 'home'">
+<main :class="{ shell: route.meta.page !== 'home' }">
+<template v-if="route.meta.page === 'home'">
   <section class="hero">
     <div class="crop hero-photo" aria-hidden="true"><img :src="heroReference" alt="" fetchpriority="high" /></div>
     <div class="hero-copy">
@@ -117,13 +118,13 @@ function goToVisit() {
       <h1><span>{{ t('Tous', 'All for') }}</span> <span>{{ t('fondus !', 'fondue!') }}</span></h1>
       <p class="hero-subtitle">{{ t('Fondues, spécialités savoyardes et bons moments à Yvoire.', 'Fondues, Savoyard specialities and good times in Yvoire.') }}</p>
       <div class="actions">
-        <RouterLink class="cta" to="/reserver"><IonIcon :icon="calendarOutline" />{{ t('Réserver une table','Book a table') }}</RouterLink>
-        <RouterLink to="/plats">{{ t('Voir la carte','View the menu') }} →</RouterLink>
+        <RouterLink class="cta" :to="pathFor('booking')"><IonIcon :icon="calendarOutline" />{{ t('Réserver une table','Book a table') }}</RouterLink>
+        <RouterLink :to="pathFor('dishes')">{{ t('Voir la carte','View the menu') }} →</RouterLink>
       </div>
     </div>
   </section>
   <div class="wrap">
-    <div class="quick-access"><button type="button" @click="goToVisit">{{ t('Accès & horaires','Directions & hours') }} ↓</button></div>
+    <div class="quick-access"><RouterLink :to="{ path: pathFor('home'), hash: '#visit-title' }">{{ t('Accès & horaires','Directions & hours') }} ↓</RouterLink></div>
     <section class="discover">
       <h2>{{ t('Ça fond. Ça gratine.','Melted. Golden.') }}</h2>
       <p class="intro">{{ t('Fondues et spécialités savoyardes.', 'Fondues and Savoyard specialities.') }}</p>
@@ -144,7 +145,7 @@ function goToVisit() {
         <li><img :src="beerPhoto" alt="" loading="lazy" width="800" height="800" /><h3>{{ t('Les bières locales', 'Local beers') }}</h3></li>
         <li><img :src="teaPhoto" alt="" loading="lazy" width="800" height="800" /><h3>{{ t('Le salon de thé', 'Tea room') }}</h3></li>
       </ul>
-      <div class="menu-cta"><RouterLink class="cta" to="/plats">{{ t('Voir la carte complète','View the full menu') }} →</RouterLink></div>
+      <div class="menu-cta"><RouterLink class="cta" :to="pathFor('dishes')">{{ t('Voir la carte complète','View the full menu') }} →</RouterLink></div>
     </section>
     <section class="season-news" aria-labelledby="season-title">
       <p class="eyebrow">{{ t('En ce moment','Right now') }}</p>
@@ -168,7 +169,7 @@ function goToVisit() {
       </div>
       <div class="map-panel">
         <iframe v-if="showMap" :src="mapUrl" :title="t('Carte Google Maps du restaurant','Google map of the restaurant')" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
-        <div v-else class="map-facade">
+        <div v-else-if="!snapshot" class="map-facade">
           <IonIcon :icon="locationOutline" />
           <button class="cta" type="button" @click="showMap = true">{{ t('Afficher Google Maps','Load Google Maps') }}</button>
           <p>{{ t('Google traite des données de navigation quand tu actives la carte.', 'Google processes browsing data when you load the map.') }} <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">{{ t('Confidentialité Google','Google privacy') }} ↗</a></p>
@@ -180,6 +181,7 @@ function goToVisit() {
       <h3 id="hours-title">{{ t('Horaires d’ouverture','Opening hours') }}</h3>
       <p v-if="loading" role="status">{{ t('Chargement des horaires…','Loading opening hours…') }}</p>
       <p v-else-if="failed" role="alert">{{ t('Horaires indisponibles.','Opening hours unavailable.') }} <button type="button" @click="load">{{ t('Réessayer','Retry') }}</button></p>
+      <p v-else-if="!schedule">{{ t('Pour vérifier les horaires, appelez le restaurant.', 'Please call the restaurant to check opening hours.') }}</p>
       <template v-else-if="schedule">
         <p v-if="!schedule.weekly_hours?.length">{{ t('Horaires à venir.','Opening hours coming soon.') }}</p>
         <dl v-else>
@@ -193,12 +195,19 @@ function goToVisit() {
       </template>
     </section>
   </section>
+  <section class="wrap faq">
+    <h2>{{ t('Questions fréquentes', 'Frequently asked questions') }}</h2>
+    <details v-for="[question, answer] in faq[english ? 'en' : 'fr']" :key="question">
+      <summary>{{ question }}</summary><p>{{ answer }}</p>
+    </details>
+  </section>
 </template>
 <template v-else><h1>{{ t('La carte','Our menu') }}</h1>
+<p>{{ t('À Yvoire, La Denrée Savoyarde propose des fondues et des spécialités au fromage, accompagnées de vins ou de bières locales.', 'In Yvoire, La Denrée Savoyarde serves fondue and cheese specialities with wines and local beers.') }}</p>
 <p v-if="loading" role="status">{{ t('Chargement…','Loading…') }}</p>
 <p v-else-if="failed" role="alert">{{ t('Chargement impossible.','Unable to load.') }} <button @click="load">{{ t('Réessayer','Retry') }}</button></p>
-<template v-else-if="route.name === 'dishes'"><p v-if="!groups.length">{{ t('La carte sera publiée prochainement.','Our menu will be available soon.') }}</p>
-<div v-if="groups.length > 1" class="menu-links" role="group" :aria-label="t('Rubriques de la carte','Menu sections')">
+<template v-else-if="route.meta.page === 'dishes'"><p v-if="!groups.length">{{ t('Appelez le 06 07 69 15 13 pour connaître la carte du jour.','Call +33 6 07 69 15 13 for the current menu.') }}</p>
+<div v-if="!snapshot && groups.length > 1" class="menu-links" role="group" :aria-label="t('Rubriques de la carte','Menu sections')">
   <button v-for="group in groups" :key="group.id" type="button" @click="jumpToGroup(group.id)">{{ group.name }}</button>
 </div>
 <section v-for="group in groups" :key="group.id">
@@ -210,15 +219,15 @@ function goToVisit() {
   </article>
 </section></template>
 </template></main>
-<footer class="wrap footer" v-if="route.name === 'home'">
-  <RouterLink class="brand" to="/"><span class="logo" aria-hidden="true"><img :src="logoPhoto" alt="" /></span>La Denrée Savoyarde</RouterLink>
-  <RouterLink to="/plats">{{ t('La carte','Menu') }}</RouterLink>
-  <RouterLink :to="{ name: 'home', hash: '#visit-title' }">{{ t('Nous trouver','Find us') }}</RouterLink>
+<footer class="wrap footer" v-if="route.meta.page === 'home'">
+  <RouterLink class="brand" :to="pathFor('home')"><span class="logo" aria-hidden="true"><img :src="logoPhoto" alt="" /></span>La Denrée Savoyarde</RouterLink>
+  <RouterLink :to="pathFor('dishes')">{{ t('La carte','Menu') }}</RouterLink>
+  <RouterLink :to="{ path: pathFor('home'), hash: '#visit-title' }">{{ t('Nous trouver','Find us') }}</RouterLink>
 </footer>
 <nav class="dock" :aria-label="t('Accès rapides','Quick links')">
-  <RouterLink to="/plats"><IonIcon :icon="bookOutline" />{{ t('Carte','Menu') }}</RouterLink>
-  <RouterLink :to="{ name: 'home', hash: '#visit-title' }"><IonIcon :icon="locationOutline" />{{ t('Nous trouver','Find us') }}</RouterLink>
-  <RouterLink class="cta" to="/reserver"><IonIcon :icon="calendarOutline" />{{ t('Réserver','Book') }}</RouterLink>
+  <RouterLink :to="pathFor('dishes')"><IonIcon :icon="bookOutline" />{{ t('Carte','Menu') }}</RouterLink>
+  <RouterLink :to="{ path: pathFor('home'), hash: '#visit-title' }"><IonIcon :icon="locationOutline" />{{ t('Nous trouver','Find us') }}</RouterLink>
+  <RouterLink class="cta" :to="pathFor('booking')"><IonIcon :icon="calendarOutline" />{{ t('Réserver','Book') }}</RouterLink>
 </nav>
 </IonContent></IonPage></IonApp>
 </template>

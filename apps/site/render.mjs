@@ -1,0 +1,55 @@
+import { createSSRApp, h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import Restaurant from './src/views/Restaurant.vue'
+import { publicPaths } from './src/routes'
+import { english } from './src/publicLanguage'
+import { pages, brand, address, origin, head } from './src/seo'
+import { listPublicMenu } from '../../packages/shared/menuApi'
+import { getSchedule } from '../../packages/shared/api'
+
+export { origin, head, pages }
+
+async function optional(label, read, fallback) {
+  try {
+    return await read(AbortSignal.timeout(7000))
+  } catch (error) {
+    console.warn('Prerender fallback for', label, error.message)
+    return fallback
+  }
+}
+
+export async function snapshot() {
+  const [menu, schedule] = await Promise.all([
+    optional('menu', listPublicMenu, []),
+    optional('hours', getSchedule, undefined),
+  ])
+  return {
+    items: menu.filter(item => item.is_visible).sort((a,b) => (a.display_order ?? 0) - (b.display_order ?? 0)),
+    schedule,
+  }
+}
+
+export async function render(page, lang, data) {
+  english.value = lang === 'en'
+  const other = english.value ? 'fr' : 'en'
+  if (page === 'booking') {
+    const [,title,description] = pages.booking[lang]
+    return renderToString(h('main', { class: 'static-booking' }, [
+      h('a', { href: pages.home[lang][0] }, brand),
+      h('h1', title), h('p', description), h('p', address + ', 74140 Yvoire'),
+      h('p', english.value ? 'Enable JavaScript to request a table online, or call the restaurant.' : 'Activez JavaScript pour réserver en ligne ou appelez le restaurant.'),
+      h('a', { href: 'tel:+33607691513' }, '+33 6 07 69 15 13'),
+      h('p', [h('a', { href: pages.dishes[lang][0] }, english.value ? 'Menu' : 'La carte')]),
+      h('a', { href: pages.booking[other][0], hreflang: other }, other.toUpperCase()),
+    ]))
+  }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: publicPaths.map(route => ({ ...route, component: Restaurant })),
+  })
+  const app = createSSRApp(Restaurant).provide('snapshot', data).use(router)
+  await router.push(pages[page][lang][0])
+  await router.isReady()
+  return renderToString(app)
+}
