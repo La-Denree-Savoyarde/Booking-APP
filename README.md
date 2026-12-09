@@ -78,3 +78,16 @@ Les fichiers ci-dessous décrivent la maquette indépendante de la PWA connecté
 
 Les données affichées sont fictives. Le prototype ne contacte aucun serveur et n'envoie aucune notification. Le code de démonstration 2FA est `123456`.
 
+
+### Déploiement GitHub Actions
+
+Les pull requests vers `main` lancent les tests et les deux compilations. Un push sur `main` déploie ensuite les deux applications par SSH. Les fichiers existants de même nom sont remplacés. Les anciens fichiers restent sur le disque.
+
+| Hôte prévu | Racine à servir sur le VPS |
+| --- | --- |
+| `ladenreesavoyarde.fr` | `/opt/lds/frontend/dist` |
+| `app.ladenreesavoyarde.fr` | `/opt/lds/pwa/dist` |
+
+Avant le premier déploiement, préparer ces dossiers avec les droits d’écriture pour `deploy`, configurer les domaines et HTTPS, puis autoriser l’origine de la PWA dans Booking-API. Le site publie un script de retrait à l’ancienne adresse `/sw.js` pour désinstaller le service worker du personnel sur le domaine public.
+
+Conserver les secrets GitHub `VPS_HOST` et `VPS_SSH_KEY`. Définir la clé publique `VITE_TURNSTILE_SITE_KEY` dans les variables ou secrets Actions. Son absence bloque le déploiement pour éviter de publier un formulaire inutilisable. La variable `VITE_GOOGLE_MAPS_EMBED_KEY` est facultative. La clé secrète Turnstile reste exclusivement sur le backend.
