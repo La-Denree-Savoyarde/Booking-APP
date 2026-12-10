@@ -12,7 +12,7 @@ import teaPhoto from '../assets/tea.jpg'
 import { IonApp, IonPage, IonContent, IonIcon } from '@ionic/vue'
 import { getSchedule, type PublicSchedule } from '../../../../packages/shared/api'
 import { listPublicMenu, type MenuItem } from '../../../../packages/shared/menuApi'
-import { categories, categoryOf } from '../../../../packages/shared/menuOrder'
+import { categories, categoryOf, type Category } from '../../../../packages/shared/menuOrder'
 import LanguageButton from '../components/LanguageButton.vue'
 import { address as restaurantAddress, faq } from '../seo'
 import { t, english, pathFor } from '../publicLanguage'
@@ -39,11 +39,29 @@ async function load() {
   finally { if (id === revision) loading.value = false }
 }
 if (!import.meta.env.SSR) watch(() => route.meta.page, load, { immediate: true })
-const groups = computed(() => [...categories, undefined].map((category,i) => ({
-  id: 'menu-section-' + i,
-  name: t(category ?? 'Autres propositions', ['Starters','Mains','Sides','Desserts','Other dishes'][i]),
-  dishes: items.value.filter(item => categoryOf(item) === category)
-})).filter(group => group.dishes.length))
+const englishCategories: Record<Category, string> = {
+  'Entrées': 'Starters',
+  'Les Fondus': 'Fondues',
+  'Les spécialités franco-suisses': 'French and Swiss specialities',
+  'Accompagnements': 'Sides',
+  'Desserts': 'Desserts',
+}
+const groups = computed(() => {
+  const names = new Map<string | undefined, string>(
+    categories.map(category => [category, t(category, englishCategories[category])]),
+  )
+  for (const item of items.value) {
+    if (!item.customSection) continue
+    const key = categoryOf(item)
+    if (!names.has(key)) names.set(key, item.customSection)
+  }
+  names.set(undefined, t('Autres propositions', 'Other dishes'))
+  return [...names].map(([key, name], index) => ({
+    id: 'menu-section-' + index,
+    name,
+    dishes: items.value.filter(item => categoryOf(item) === key),
+  })).filter(group => group.dishes.length)
+})
 function jumpToGroup(id: string) {
   const heading = document.getElementById(id)
   heading?.focus({ preventScroll: true })

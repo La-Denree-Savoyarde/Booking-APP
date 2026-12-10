@@ -1,4 +1,5 @@
 import { request } from './api'
+import { readMenuSection, sectionRecordName } from './menuSections'
 
 export type MenuItemInput = {
   title: string
@@ -6,6 +7,7 @@ export type MenuItemInput = {
   is_visible: boolean
   description?: string
   display_order?: number
+  customSection?: string
 }
 
 export type MenuItem = MenuItemInput & { id: string }
@@ -41,5 +43,6 @@ export function parseMenu(result: unknown): MenuItem[] {
 }
 
 export async function listPublicMenu(signal?: AbortSignal) {
-  return parseMenu(await request<unknown>('/menu', 'GET', undefined, true, signal))
+  const items = parseMenu(await request<unknown>('/menu', 'GET', undefined, true, signal))
+  return items.filter(item => item.is_visible && !sectionRecordName(item)).map(readMenuSection)
 }

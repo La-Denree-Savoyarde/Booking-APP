@@ -6,7 +6,7 @@ const require = createRequire(resolve('package.json'))
 const { createServer } = await import(pathToFileURL(require.resolve('vite/package.json').replace(/package\.json$/, 'dist/node/index.js')).href)
 const menu = [
   ['Salade savoyarde', 1200, 100000000],
-  ['Fondue savoyarde', 2500, 101000000],
+  ['Fondue savoyarde', 2500, 104000000],
   ['Tartiflette', 2100, 101000001],
   ['Assiette de charcuterie', 950, 102000000],
   ['Tarte aux myrtilles', 800, 103000000],

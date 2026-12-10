@@ -1,22 +1,40 @@
 import type { MenuItem } from './menuApi'
 
 // Convention partagée dans display_order. Les autres valeurs restent intactes.
-export const categories = ['Entrées', 'Plats', 'Accompagnements', 'Desserts'] as const
+export const categories = ['Entrées', 'Les Fondus', 'Les spécialités franco-suisses', 'Accompagnements', 'Desserts'] as const
 export type Category = typeof categories[number]
 const base = 100_000_000
 const width = 1_000_000
-const startOf = (category: Category) => base + categories.indexOf(category) * width
-
-export function categoryOf(item: MenuItem): Category | undefined {
-  const rank = item.display_order
-  if (rank === undefined || !Number.isInteger(rank)) return undefined
-  return categories[Math.floor((rank - base) / width)]
+const customStart = 105_000_000
+// Keep stored rank ranges independent of the order in which sections appear.
+const rankBands: Record<Category, number> = {
+  'Entrées': 0,
+  'Les spécialités franco-suisses': 1,
+  'Accompagnements': 2,
+  'Desserts': 3,
+  'Les Fondus': 4,
+}
+const startOf = (key: string) => {
+  const category = categories.find(category => category === key)
+  return category ? base + rankBands[category] * width : customStart
 }
 
-export function nextOrder(category: Category, items: MenuItem[]) {
+export const customSectionKey = (name: string) => 'custom:' + name.normalize('NFC').toLowerCase()
+export const isCustomSectionOrder = (order: number | undefined) =>
+  order !== undefined && order >= customStart && order < customStart + width
+
+export function categoryOf(item: MenuItem): string | undefined {
+  if (item.customSection) return customSectionKey(item.customSection)
+  const rank = item.display_order
+  if (rank === undefined || !Number.isInteger(rank)) return undefined
+  const band = Math.floor((rank - base) / width)
+  return categories.find(category => rankBands[category] === band)
+}
+
+export function nextOrder(category: string, items: MenuItem[]) {
   const start = startOf(category)
   const next = items.reduce((rank, item) =>
-    categoryOf(item) === category ? Math.max(rank, item.display_order! + 1) : rank, start)
+    categoryOf(item) === category ? Math.max(rank, (item.display_order ?? start - 1) + 1) : rank, start)
   if (next >= start + width) throw new Error('Cette rubrique n’a plus de place disponible.')
   return next
 }
@@ -30,13 +48,14 @@ export function moveOrders(items: MenuItem[], id: string, delta: -1 | 1) {
   const index = group.findIndex(entry => entry.id === id)
   const target = index + delta
   if (!group[target]) return []
-  const ranks = group.map(entry => entry.display_order!)
+  const start = startOf(category)
+  const ranks = group.map(entry => entry.display_order ?? start)
   const duplicates = new Set(ranks).size !== ranks.length
   if (group.length > width) throw new Error('Trop de plats dans cette rubrique.')
   const moved = group.splice(index, 1)[0]
   group.splice(target, 0, moved)
   return group.map((entry, position) => ({
     entry,
-    order: duplicates ? startOf(category) + position : ranks[position],
+    order: duplicates ? start + position : ranks[position],
   })).filter(change => change.order !== change.entry.display_order)
 }

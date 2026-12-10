@@ -1,25 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { categories, categoryOf, moveOrders, nextOrder } from '../../../packages/shared/menuOrder.ts'
+import { categoryOf, customSectionKey, moveOrders, nextOrder } from '../../../packages/shared/menuOrder.ts'
 import { hasOverlap, overlappingClosures, scheduleForDate } from '../src/schedule.ts'
 
 const item = (id, display_order) => ({ id, display_order })
 
 test('chaque plage inclut ses deux bornes et laisse les anciens rangs hors rubrique', () => {
-  categories.forEach((category, index) => {
-    const first = 100_000_000 + index * 1_000_000
+  const ranges = [
+    ['Entrées', 100_000_000],
+    ['Les spécialités franco-suisses', 101_000_000],
+    ['Accompagnements', 102_000_000],
+    ['Desserts', 103_000_000],
+    ['Les Fondus', 104_000_000],
+  ]
+  for (const [category, first] of ranges) {
     assert.equal(categoryOf(item('a', first)), category)
     assert.equal(categoryOf(item('b', first + 999_999)), category)
-  })
-  for (const order of [undefined, -1, 0, 99_999_999, 104_000_000]) {
+  }
+  for (const order of [undefined, -1, 0, 99_999_999, 105_000_000]) {
     assert.equal(categoryOf(item('old', order)), undefined)
   }
 })
 
 test('ajouter en fin de rubrique sans déborder sur la suivante', () => {
-  assert.equal(nextOrder('Plats', [item('old', 0)]), 101_000_000)
-  assert.equal(nextOrder('Plats', [item('a', 101_000_008)]), 101_000_009)
-  assert.throws(() => nextOrder('Plats', [item('a', 101_999_999)]))
+  assert.equal(nextOrder('Les spécialités franco-suisses', [item('old', 0)]), 101_000_000)
+  assert.equal(nextOrder('Les spécialités franco-suisses', [item('a', 101_000_008)]), 101_000_009)
+  assert.throws(() => nextOrder('Les spécialités franco-suisses', [item('a', 101_999_999)]))
+  assert.equal(nextOrder('Les Fondus', [item('a', 101_000_008)]), 104_000_000)
 })
 
 test('monter ou descendre préserve les autres rubriques et les anciens rangs', () => {
@@ -37,6 +44,17 @@ test('un déplacement après une écriture partielle peut résoudre les rangs id
   const a = item('a', 103_000_000)
   const b = item('b', 103_000_000)
   assert.deepEqual(moveOrders([a, b], 'b', -1), [{ entry: a, order: 103_000_001 }])
+})
+
+test('les rubriques personnalisées ordonnent leurs plats indépendamment', () => {
+  const a = { ...item('a', 105_000_000), customSection: 'Suggestions' }
+  const b = { ...item('b', 105_000_001), customSection: 'Suggestions' }
+  const c = { ...item('c', 105_000_002), customSection: 'Boissons' }
+  assert.equal(nextOrder(customSectionKey('Suggestions'), [a, b, c]), 105_000_002)
+  assert.deepEqual(moveOrders([a, b, c], 'b', -1), [
+    { entry: b, order: a.display_order },
+    { entry: a, order: b.display_order },
+  ])
 })
 
 test('deux créneaux contigus sont compatibles, les chevauchements sont signalés même dans le désordre', () => {

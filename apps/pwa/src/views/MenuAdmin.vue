@@ -2,7 +2,8 @@
 import { computed, nextTick, onActivated, onDeactivated, ref, shallowRef } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
 import '../adminForms.css'
-import { categories, categoryOf, moveOrders, nextOrder, type Category } from '../../../../packages/shared/menuOrder'
+import { categories, categoryOf, customSectionKey, moveOrders, nextOrder } from '../../../../packages/shared/menuOrder'
+import { cleanSectionName, customDescriptionLimit, sectionNameLimit, validSectionName } from '../../../../packages/shared/menuSections'
 import { createMenuApi, type MenuItem } from '../menuApi'
 
 const formatPrice = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
@@ -12,6 +13,14 @@ const sortItems = (items: MenuItem[]) => [...items].sort((a, b) =>
 
 const api = createMenuApi()
 const items = ref<MenuItem[]>()
+const customSections = ref(new Map<string, string>())
+const sectionOptions = computed(() => [
+  ...categories.map(name => ({ key: name, name })),
+  ...[...customSections.value].map(([key, name]) => ({ key, name })),
+])
+const customSection = computed(() => customSections.value.get(category.value))
+const sectionDialog = ref<HTMLDialogElement>()
+const sectionName = ref('')
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -35,7 +44,10 @@ const groupItems = computed(() => {
   return current ? (items.value ?? []).filter(i => categoryOf(i) === categoryOf(current)) : []
 })
 const position = computed(()=>groupItems.value.findIndex(i=>i.id===editingItem.value?.id))
-onDeactivated(()=>dialog.value?.close())
+onDeactivated(() => {
+  dialog.value?.close()
+  sectionDialog.value?.close()
+})
 async function choosePhoto(event:Event){
   const input=event.target as HTMLInputElement
   const file=input.files?.[0]
@@ -65,10 +77,10 @@ function keepPhoto(id:string){
 }
 function add(){
   cancelEdit()
-  category.value=categories.find(c=>c===rubric.value)??''
+  category.value = sectionOptions.value.find(({ key }) => key === rubric.value)?.key ?? ''
   dialog.value?.showModal()
 }
-const category = ref<Category | ''>('')
+const category = ref('')
 const search = ref('')
 const visibility = ref('all')
 const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -81,30 +93,61 @@ const filteredItems = computed(() => {
   )
 })
 
-const groups = computed(() => [...categories, undefined].map(category => ({
-  category,
-  label: category ?? 'À classer',
-  entries: filteredItems.value.filter(item => categoryOf(item) === category),
+const groups = computed(() => [...sectionOptions.value, { key: undefined, name: 'À classer' }].map(({ key, name }) => ({
+  category: key,
+  label: name,
+  entries: filteredItems.value.filter(item => categoryOf(item) === key),
 })).filter(group => group.entries.length))
+
+async function loadMenu() {
+  const menu = await api.list()
+  items.value = sortItems(menu.items)
+  customSections.value = menu.sections
+}
+
+function openSectionDialog() {
+  sectionName.value = ''
+  error.value = ''
+  notice.value = ''
+  sectionDialog.value?.showModal()
+}
+
+function saveSection() {
+  const name = cleanSectionName(sectionName.value)
+  void run(async () => {
+    if (!validSectionName(name)) throw new Error('Indiquez un nom de rubrique valide de 80 caractères maximum.')
+    await loadMenu()
+    const key = customSectionKey(name)
+    const usedNames = [...sectionOptions.value.map(option => option.name), 'À classer', 'Autres propositions']
+    if (usedNames.some(used => customSectionKey(used) === key)) {
+      throw new Error('Une rubrique porte déjà ce nom.')
+    }
+    await api.addSection(name)
+    customSections.value.set(key, name)
+    rubric.value = key
+    sectionDialog.value?.close()
+    notice.value = `Rubrique « ${name} » créée. Vous pouvez y ajouter un plat.`
+  })
+}
 
 function move(item: MenuItem, delta: -1 | 1) {
   if (busy.value) return
   void run(async () => {
     // Relire les champs avant les PUT complets pour préserver les modifications récentes.
-    items.value = sortItems(await api.list())
-    const changes = moveOrders(items.value, item.id, delta)
+    await loadMenu()
+    const changes = moveOrders(items.value ?? [], item.id, delta)
     if (!changes.length) throw new Error('La carte a changé. Vérifiez l’ordre avant de réessayer.')
     let failed = false
     try {
       for (const { entry, order } of changes) {
-        const { id, title, description, price_cents, is_visible } = entry
-        await api.update(id, { title, description, price_cents, is_visible, display_order: order })
+        const { id, title, description, price_cents, is_visible, customSection } = entry
+        await api.update(id, { title, description, price_cents, is_visible, customSection, display_order: order })
       }
     } catch {
       failed = true
     }
     try {
-      items.value = sortItems(await api.list())
+      await loadMenu()
     } catch {
       items.value = undefined
       throw new Error('Impossible de vérifier l’ordre enregistré. Actualisez la carte avant de continuer.')
@@ -145,7 +188,7 @@ async function run(action: () => Promise<void>) {
 
 onActivated(() => {
   void run(async () => {
-    items.value = sortItems(await api.list())
+    await loadMenu()
     if(previewOpen.value)await loadPreview()
   })
 })
@@ -168,7 +211,7 @@ function togglePreview() {
 
 function refresh() {
   void run(async () => {
-    items.value = sortItems(await api.list())
+    await loadMenu()
     notice.value = 'Carte actualisée.'
     if (previewOpen.value) await loadPreview()
   })
@@ -222,13 +265,14 @@ function saveItem() {
     description: description.value.trim(),
     price_cents: cents,
     is_visible: visible.value,
+    customSection: customSection.value,
   }
   void run(async () => {
     if (!category.value && (!original || categoryOf(original))) throw new Error('Choisissez une rubrique.')
     const display_order = category.value && (!original || categoryOf(original) !== category.value)
       ? nextOrder(category.value, items.value ?? [])
       : original?.display_order
-    if(original && original.title===input.title && (original.description??'')===input.description && original.price_cents===cents && original.is_visible===visible.value && original.display_order===display_order){
+    if(original && original.title===input.title && (original.description??'')===input.description && original.price_cents===cents && original.is_visible===visible.value && original.display_order===display_order && original.customSection===input.customSection){
       keepPhoto(original.id)
       dialog.value?.close()
       notice.value='Aperçu local mis à jour. Le site est inchangé.'
@@ -266,13 +310,15 @@ function changeVisibility(item: MenuItem) {
   <div class="row filters">
     <select v-model="rubric" aria-label="Rubrique">
       <option value="">Toutes les rubriques</option>
-      <option v-for="c in [...categories,'À classer']" :key="c">{{ c }}</option>
+      <option v-for="section in sectionOptions" :key="section.key" :value="section.key">{{ section.name }}</option>
+      <option>À classer</option>
     </select>
     <select v-model="visibility" aria-label="Visibilité">
       <option value="all">Tous</option><option value="visible">Visibles</option><option value="hidden">Masqués</option>
     </select>
   </div>
-  <div class="row">
+  <div class="row menu-actions">
+    <button class="plain" :disabled="busy || !items" @click="openSectionDialog">Nouvelle rubrique</button>
     <button class="plain" :disabled="busy" @click="refresh">Actualiser</button>
     <button class="plain" :disabled="busy" :aria-expanded="previewOpen" @click="togglePreview">{{ previewOpen?'Fermer l’aperçu':'Aperçu public' }}</button>
   </div>
@@ -300,6 +346,16 @@ function changeVisibility(item: MenuItem) {
       </div>
     </div>
   </section>
+  <dialog ref="sectionDialog" aria-labelledby="section-title" @cancel="busy && $event.preventDefault()">
+    <div class="row"><h2 id="section-title">Nouvelle rubrique</h2>
+      <button :disabled="busy" @click="sectionDialog?.close()">Fermer</button>
+    </div>
+    <form @submit.prevent="saveSection">
+      <label>Nom de la rubrique<input v-model="sectionName" :maxlength="sectionNameLimit" :disabled="busy" required autofocus></label>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <button class="primary wide" type="submit" :disabled="busy">Créer la rubrique</button>
+    </form>
+  </dialog>
   <dialog ref="dialog" aria-labelledby="dish-title" @cancel="(busy||photoBusy) && $event.preventDefault()" @close="resetForm">
     <div class="row"><h2 id="dish-title">{{ editingItem?'Modifier le plat':'Ajouter un plat' }}</h2>
       <button :disabled="busy||photoBusy" @click="dialog?.close()">Fermer</button>
@@ -309,10 +365,10 @@ function changeVisibility(item: MenuItem) {
         <label>Nom<input ref="nameInput" v-model="title" maxlength="150" required></label>
         <label>Rubrique<select v-model="category" :required="!editingItem||!!categoryOf(editingItem)">
           <option value="" :disabled="!editingItem||!!categoryOf(editingItem)">{{ editingItem?'À classer':'Choisir une rubrique' }}</option>
-          <option v-for="c in categories" :key="c">{{ c }}</option>
+          <option v-for="section in sectionOptions" :key="section.key" :value="section.key">{{ section.name }}</option>
         </select></label>
         <label>Prix (€)<input v-model="price" inputmode="decimal" required></label>
-        <label>Description<textarea v-model="description" maxlength="1000" rows="2"></textarea></label>
+        <label>Description<textarea v-model="description" :maxlength="customDescriptionLimit(customSection)" rows="2"></textarea></label>
         <label class="check"><input v-model="visible" type="checkbox">Afficher le plat sur le site</label>
         <label>Photo · aperçu local<input type="file" accept="image/*" @change="choosePhoto"></label>
         <small>La photo reste sur cet appareil jusqu’au rechargement ou à la déconnexion. Elle ne sera pas publiée.</small>
@@ -338,6 +394,7 @@ function changeVisibility(item: MenuItem) {
 .filters { margin:.6rem 0 }
 .filters select:first-child { flex:1.7 }
 .filters select:last-child { flex:1 }
+.menu-actions { flex-wrap:wrap }
 .admin .dish { padding:0; overflow-wrap:anywhere }
 .dish img,.placeholder { flex:none; width:54px; height:58px; object-fit:cover; border-radius:10px; background:#dff1e8; display:grid; place-items:center }
 .admin .toggle { font-size:.8rem }
