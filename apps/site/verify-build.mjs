@@ -89,7 +89,7 @@ if (httpOrigin) {
   }
   const frenchMenu = (await render('dishes', 'fr', sample)).replaceAll(/<!--.*?-->/g, '')
   assert.match(frenchMenu, /<h1\b[^>]*>La carte<\/h1>/)
-  assert.match(frenchMenu, /Les Fondus<\/h2>\s*<article\b[^>]*>\s*<strong\b[^>]*>Fondue savoyarde/)
+  assert.match(frenchMenu, /Les fondues<\/h2>\s*<article\b[^>]*>\s*<strong\b[^>]*>Fondue savoyarde/)
   assert.match(frenchMenu, /Les spécialités franco-suisses<\/h2>\s*<article\b[^>]*>\s*<strong\b[^>]*>Test &lt;plat&gt;/)
   assert.match(frenchMenu, /Suggestions du chef<\/h2>\s*<article\b[^>]*>\s*<strong\b[^>]*>Feuilleté/)
   const englishMenu = (await render('dishes', 'en', sample)).replaceAll(/<!--.*?-->/g, '')

@@ -11,7 +11,7 @@ test('chaque plage inclut ses deux bornes et laisse les anciens rangs hors rubri
     ['Les spécialités franco-suisses', 101_000_000],
     ['Accompagnements', 102_000_000],
     ['Desserts', 103_000_000],
-    ['Les Fondus', 104_000_000],
+    ['Les fondues', 104_000_000],
   ]
   for (const [category, first] of ranges) {
     assert.equal(categoryOf(item('a', first)), category)
@@ -26,7 +26,7 @@ test('ajouter en fin de rubrique sans déborder sur la suivante', () => {
   assert.equal(nextOrder('Les spécialités franco-suisses', [item('old', 0)]), 101_000_000)
   assert.equal(nextOrder('Les spécialités franco-suisses', [item('a', 101_000_008)]), 101_000_009)
   assert.throws(() => nextOrder('Les spécialités franco-suisses', [item('a', 101_999_999)]))
-  assert.equal(nextOrder('Les Fondus', [item('a', 101_000_008)]), 104_000_000)
+  assert.equal(nextOrder('Les fondues', [item('a', 101_000_008)]), 104_000_000)
 })
 
 test('monter ou descendre préserve les autres rubriques et les anciens rangs', () => {

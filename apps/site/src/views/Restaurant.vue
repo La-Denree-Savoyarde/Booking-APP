@@ -42,7 +42,7 @@ async function load() {
 if (!import.meta.env.SSR) watch(() => route.meta.page, load, { immediate: true })
 const englishCategories: Record<Category, string> = {
   'Entrées': 'Starters',
-  'Les Fondus': 'Fondues',
+  'Les fondues': 'Fondues',
   'Les spécialités franco-suisses': 'French and Swiss specialities',
   'Accompagnements': 'Sides',
   'Desserts': 'Desserts',
@@ -230,7 +230,7 @@ watch(() => route.fullPath, async () => {
 </template>
 <template v-else><h1>{{ t('La carte','Our menu') }}</h1>
 <p>{{ t('Une question sur les allergènes ? Appelez-nous au', 'Questions about allergens? Call us at') }} <a href="tel:+33607691513">+33 6 07 69 15 13</a>.</p>
-<p>{{ t('Vous êtes plutôt fondue classique ou du genre à regarder d’abord les suggestions ? Commencez par', 'Do you go for a classic fondue or look at the specials first? Start with the') }} <strong>{{ t('Les Fondus', 'Fondues') }}</strong>{{ t(', puis faites un tour du côté des', ', then take a look at the') }} <strong>{{ t('Spécialités franco-suisses', 'French and Swiss specialities') }}</strong>. {{ t('Et si vous avez encore un peu de place, les desserts sont tout en bas.', 'And if you’ve still got room, the desserts are right at the bottom.') }}</p>
+<p>{{ t('Vous êtes plutôt fondue classique ou du genre à regarder d’abord les suggestions ? Commencez par', 'Do you go for a classic fondue or look at the specials first? Start with the') }} <strong>{{ t('les fondues', 'Fondues') }}</strong>{{ t(', puis faites un tour du côté des', ', then take a look at the') }} <strong>{{ t('Spécialités franco-suisses', 'French and Swiss specialities') }}</strong>. {{ t('Et si vous avez encore un peu de place, les desserts sont tout en bas.', 'And if you’ve still got room, the desserts are right at the bottom.') }}</p>
 <p v-if="loading" role="status">{{ t('Chargement…','Loading…') }}</p>
 <p v-else-if="failed" role="alert">{{ t('Chargement impossible.','Unable to load.') }} <button @click="load">{{ t('Réessayer','Retry') }}</button></p>
 <template v-else><p v-if="!groups.length">{{ t('Pour connaître la carte du jour, appelez le','For the current menu, call') }} <a href="tel:+33607691513">{{ t('06 07 69 15 13','+33 6 07 69 15 13') }}</a>.</p>

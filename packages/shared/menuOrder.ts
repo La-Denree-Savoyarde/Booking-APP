@@ -1,7 +1,7 @@
 import type { MenuItem } from './menuApi'
 
 // Convention partagée dans display_order. Les autres valeurs restent intactes.
-export const categories = ['Entrées', 'Les Fondus', 'Les spécialités franco-suisses', 'Accompagnements', 'Desserts'] as const
+export const categories = ['Entrées', 'Les fondues', 'Les spécialités franco-suisses', 'Accompagnements', 'Desserts'] as const
 export type Category = typeof categories[number]
 const base = 100_000_000
 const width = 1_000_000
@@ -12,7 +12,7 @@ const rankBands: Record<Category, number> = {
   'Les spécialités franco-suisses': 1,
   'Accompagnements': 2,
   'Desserts': 3,
-  'Les Fondus': 4,
+  'Les fondues': 4,
 }
 const startOf = (key: string) => {
   const category = categories.find(category => category === key)
