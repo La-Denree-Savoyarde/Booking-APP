@@ -1,0 +1,19 @@
+# Import inside the public site's Caddy host block.
+root * "{$LDS_SITE_ROOT:/srv/frontend}"
+
+redir /lieu "/#visit-title" 301
+redir /acces "/#visit-title" 301
+header /site.webmanifest Content-Type application/manifest+json
+
+@cancel path /cancel/* /en/cancel/*
+handle @cancel {
+	header X-Robots-Tag "noindex, nofollow"
+	header Referrer-Policy "no-referrer"
+	rewrite * /cancel/index.html
+	file_server
+}
+
+handle {
+	# Serve each directory's own index.html and return 404 for unknown paths.
+	file_server
+}

@@ -21,7 +21,7 @@ await build({
     },
   }],
 })
-const { pages, origin, head, render, snapshot } = await import('./node_modules/.prerender/render.mjs')
+const { address, pages, origin, head, render, snapshot } = await import('./node_modules/.prerender/render.mjs')
 const template = await readFile('dist/index.html', 'utf8')
 const data = await snapshot()
 const urls = []
@@ -53,7 +53,7 @@ console.log('Prerendered', urls.length, 'public pages')
 await writeFile('dist/llms.txt', [
   '# La Denrée Savoyarde',
   '',
-  '> Restaurant savoyard au 12 rue de l’Église, 74140 Yvoire, France. Téléphone +33 6 07 69 15 13.',
+  `> Restaurant savoyard au ${address}, 74140 Yvoire, France. Téléphone +33 6 07 69 15 13.`,
   '',
   '## Pages publiques / Public pages',
   ...Object.values(pages).flatMap(page => Object.values(page).map(([path, title]) => '- [' + title + '](' + origin + path + ')')),

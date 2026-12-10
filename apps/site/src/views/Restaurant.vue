@@ -14,7 +14,7 @@ import { getSchedule, type PublicSchedule } from '../../../../packages/shared/ap
 import { listPublicMenu, type MenuItem } from '../../../../packages/shared/menuApi'
 import { categories, categoryOf, type Category } from '../../../../packages/shared/menuOrder'
 import LanguageButton from '../components/LanguageButton.vue'
-import { address as restaurantAddress, faq } from '../seo'
+import { address as restaurantAddress, coordinates, faq } from '../seo'
 import { t, english, pathFor } from '../publicLanguage'
 const route = useRoute()
 const snapshot = inject<{ items: MenuItem[], schedule?: PublicSchedule } | null>('snapshot', null)
@@ -69,7 +69,7 @@ function jumpToGroup(id: string) {
 }
 const showMap = ref(false)
 
-const pin = '46.370112,6.327297'
+const pin = [coordinates.latitude, coordinates.longitude].join(',')
 const directions = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(pin)
 const mapPlace = encodeURIComponent('La Denrée Savoyarde, ' + restaurantAddress + ', 74140 Yvoire')
 const mapKey = import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY?.trim()
@@ -145,7 +145,7 @@ function goToVisit() {
     <div class="quick-access"><RouterLink :to="{ path: pathFor('home'), hash: '#visit-title' }">{{ t('Accès & horaires','Directions & hours') }} ↓</RouterLink></div>
     <section class="discover">
       <h2>{{ t('Ça fond. Ça gratine.','Melted. Golden.') }}</h2>
-      <p class="intro">{{ t('Fondues et spécialités savoyardes.', 'Fondues and Savoyard specialities.') }}</p>
+      <p class="intro">{{ t('Au cœur d’Yvoire, on se retrouve autour d’un caquelon. À La Denrée Savoyarde, on aime les fondues suisses, les fondues savoyardes et les débats sur qui a perdu son bout de pain.', 'In the heart of Yvoire, we gather around the fondue pot. At La Denrée Savoyarde, we love Swiss fondue, Savoyard fondue and a good debate over who dropped their bread.') }}</p>
       <div class="features">
         <article>
           <span class="crop fondue" aria-hidden="true"><img :src="homeReference" alt="" loading="lazy" /></span>
@@ -168,7 +168,7 @@ function goToVisit() {
     <section class="season-news" aria-labelledby="season-title">
       <p class="eyebrow">{{ t('En ce moment','Right now') }}</p>
       <h2 id="season-title">{{ t('Les rendez-vous de saison.','Seasonal news.') }}</h2>
-      <p>{{ t('Les prochaines ouvertures et suggestions seront annoncées ici.', 'Upcoming opening dates and specials will be announced here.') }}</p>
+      <p>{{ t('On vous accueille', 'Come and see us') }} <strong>{{ t('de février à octobre, puis pendant les vacances de Noël', 'from February to October and during the Christmas holidays') }}</strong>. {{ t('Retrouvez les horaires d’ouverture plus bas.', 'See our opening hours below.') }}</p>
     </section>
   </div>
   <img class="frieze" :src="poyaFrieze" alt="" width="2240" height="150" loading="lazy" />
@@ -221,10 +221,10 @@ function goToVisit() {
   </section>
 </template>
 <template v-else><h1>{{ t('La carte','Our menu') }}</h1>
-<p>{{ t('À Yvoire, La Denrée Savoyarde propose des fondues et des spécialités au fromage, accompagnées de vins ou de bières locales.', 'In Yvoire, La Denrée Savoyarde serves fondue and cheese specialities with wines and local beers.') }}</p>
+<p>{{ t('Vous êtes plutôt fondue classique ou du genre à regarder d’abord les suggestions ? Commencez par', 'Do you go for a classic fondue or look at the specials first? Start with the') }} <strong>{{ t('Les Fondus', 'Fondues') }}</strong>{{ t(', puis faites un tour du côté des', ', then take a look at the') }} <strong>{{ t('Spécialités franco-suisses', 'French and Swiss specialities') }}</strong>. {{ t('Et si vous avez encore un peu de place, les desserts sont tout en bas.', 'And if you’ve still got room, the desserts are right at the bottom.') }}</p>
 <p v-if="loading" role="status">{{ t('Chargement…','Loading…') }}</p>
 <p v-else-if="failed" role="alert">{{ t('Chargement impossible.','Unable to load.') }} <button @click="load">{{ t('Réessayer','Retry') }}</button></p>
-<template v-else-if="route.meta.page === 'dishes'"><p v-if="!groups.length">{{ t('Appelez le 06 07 69 15 13 pour connaître la carte du jour.','Call +33 6 07 69 15 13 for the current menu.') }}</p>
+<template v-else><p v-if="!groups.length">{{ t('Pour connaître la carte du jour, appelez le','For the current menu, call') }} <a href="tel:+33607691513">{{ t('06 07 69 15 13','+33 6 07 69 15 13') }}</a>.</p>
 <div v-if="!snapshot && groups.length > 1" class="menu-links" role="group" :aria-label="t('Rubriques de la carte','Menu sections')">
   <button v-for="group in groups" :key="group.id" type="button" @click="jumpToGroup(group.id)">{{ group.name }}</button>
 </div>

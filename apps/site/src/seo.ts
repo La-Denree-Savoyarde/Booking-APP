@@ -1,32 +1,45 @@
 export const origin = 'https://ladenreesavoyarde.fr'
 export const brand = 'La Denrée Savoyarde'
-export const address = '12 rue de l’Église'
+export const address = '36 rue de l’Église'
+export const coordinates = { latitude: 46.37015, longitude: 6.327449 }
 export const pages = {
   home: {
-    fr: ['/', 'Restaurant savoyard à Yvoire', 'Découvrez les fondues et spécialités au fromage de La Denrée Savoyarde, au cœur du village médiéval d’Yvoire, près du lac Léman. Accès, horaires et réservation.'],
-    en: ['/en/', 'Savoyard restaurant in Yvoire', 'Enjoy fondue and Savoyard cheese specialities in the medieval village of Yvoire by Lake Geneva. Find directions, opening hours and reservations.'],
+    fr: ['/', 'Bar à fondue et restaurant savoyard à Yvoire', 'On se retrouve autour d’un caquelon à La Denrée Savoyarde, à Yvoire. Fondues suisses et savoyardes de février à octobre et pendant les vacances de Noël.'],
+    en: ['/en/', 'Fondue bar and Savoyard restaurant in Yvoire', 'Share Swiss and Savoyard fondue at La Denrée Savoyarde in Yvoire. Open from February to October and during the Christmas holidays.'],
   },
   dishes: {
-    fr: ['/plats/', 'Carte et fondues à Yvoire', 'Consultez la carte de La Denrée Savoyarde à Yvoire. Découvrez nos spécialités savoyardes, nos fondues, nos vins et nos bières locales.'],
-    en: ['/en/menu/', 'Menu and fondue in Yvoire', 'Explore the menu at La Denrée Savoyarde in Yvoire, including Savoyard specialities, cheese fondue, wines and local beers.'],
+    fr: ['/plats/', 'Carte du restaurant à Yvoire', 'Consultez la carte et les prix de La Denrée Savoyarde à Yvoire. Fondues suisses et savoyardes, spécialités au fromage, vins et bières locales.'],
+    en: ['/en/menu/', 'Restaurant menu in Yvoire', 'See the menu and prices at La Denrée Savoyarde in Yvoire. Swiss and Savoyard fondue, cheese specialities, wines and local beers.'],
   },
   booking: {
-    fr: ['/reserver/', 'Réserver une table à Yvoire', 'Demandez une table à La Denrée Savoyarde, 12 rue de l’Église à Yvoire. Choisissez la date, le service et le nombre de personnes.'],
-    en: ['/en/book/', 'Book a table in Yvoire', 'Request a table at La Denrée Savoyarde, 12 rue de l’Église in Yvoire. Choose your date, service and party size.'],
+    fr: ['/reserver/', 'Réserver une table à Yvoire', `Demandez une table à La Denrée Savoyarde, ${address} à Yvoire. Choisissez la date, le service et le nombre de personnes.`],
+    en: ['/en/book/', 'Book a table in Yvoire', `Request a table at La Denrée Savoyarde, ${address} in Yvoire. Choose your date, service and party size.`],
   },
 }
 export type Page = keyof typeof pages
 export type Lang = 'fr' | 'en'
+export const bookingCopy = {
+  fr: {
+    heading: 'On vous garde une table ?',
+    intro: `On vous attend au ${address}, à Yvoire. Dites-nous combien vous serez, puis choisissez votre date et votre service.`,
+    confirmation: 'Votre table est réservée dès que l’équipe vous confirme la demande.',
+  },
+  en: {
+    heading: 'Shall we save you a table?',
+    intro: `We’ll see you at ${address} in Yvoire. Tell us how many of you are coming, then choose a date and a sitting.`,
+    confirmation: 'Your table is booked once our team confirms your request.',
+  },
+}
 export const faq = {
   fr: [
-    ['Où manger une fondue à Yvoire ?', 'La Denrée Savoyarde propose des fondues et des spécialités au fromage au cœur du village médiéval, au 12 rue de l’Église, près du lac Léman.'],
+    ['Où manger une fondue à Yvoire ?', `La Denrée Savoyarde propose des fondues et des spécialités au fromage au cœur du village médiéval, au ${address}, près du lac Léman.`],
     ['Où consulter les horaires ?', 'La rubrique Accès et horaires indique les services de la semaine et les fermetures annoncées.'],
-    ['Comment réserver une table ?', 'Choisissez votre date, votre service et le nombre de personnes dans le formulaire de réservation. Attendez la confirmation du restaurant avant de considérer la table comme réservée.'],
+    ['Comment réserver une table ?', 'Choisissez votre date, votre service et le nombre de personnes dans le formulaire de réservation. ' + bookingCopy.fr.confirmation],
   ],
   en: [
-    ['Where can I eat fondue in Yvoire?', 'La Denrée Savoyarde serves fondue and Savoyard cheese specialities at 12 rue de l’Église in the medieval village, near Lake Geneva.'],
+    ['Where can I eat fondue in Yvoire?', `La Denrée Savoyarde serves fondue and Savoyard cheese specialities at ${address} in the medieval village, near Lake Geneva.`],
     ['Where can I check opening hours?', 'The directions and hours section lists weekly services and announced closures.'],
-    ['How do I book a table?', 'Choose your date, service and party size on the booking page. Please wait for the restaurant to confirm your request.'],
+    ['How do I book a table?', 'Choose your date, service and party size on the booking page. ' + bookingCopy.en.confirmation],
   ],
 }
 export function head(page: Page | 'cancel', lang: Lang) {
@@ -39,7 +52,7 @@ export function head(page: Page | 'cancel', lang: Lang) {
     '@type': 'Restaurant', '@id': origin + '/#restaurant', name: brand, url: origin + '/',
     image, logo: origin + '/icon-512.png', telephone: '+33607691513',
     address: { '@type': 'PostalAddress', streetAddress: address, postalCode: '74140', addressLocality: 'Yvoire', addressRegion: 'Haute-Savoie', addressCountry: 'FR' },
-    geo: { '@type': 'GeoCoordinates', latitude: 46.370112, longitude: 6.327297 },
+    geo: { '@type': 'GeoCoordinates', ...coordinates },
     servesCuisine: ['Savoyarde', 'Française'], hasMenu: origin + pages.dishes[lang][0],
     acceptsReservations: origin + pages.booking[lang][0],
   }

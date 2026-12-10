@@ -4,11 +4,11 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import Restaurant from './src/views/Restaurant.vue'
 import { publicPaths } from './src/routes'
 import { english } from './src/publicLanguage'
-import { pages, brand, address, origin, head } from './src/seo'
+import { pages, brand, address, bookingCopy, origin, head } from './src/seo'
 import { listPublicMenu } from '../../packages/shared/menuApi'
 import { getSchedule } from '../../packages/shared/api'
 
-export { origin, head, pages }
+export { address, origin, head, pages }
 
 async function optional(label, read, fallback) {
   try {
@@ -34,10 +34,10 @@ export async function render(page, lang, data) {
   english.value = lang === 'en'
   const other = english.value ? 'fr' : 'en'
   if (page === 'booking') {
-    const [,title,description] = pages.booking[lang]
+    const { heading, intro, confirmation } = bookingCopy[lang]
     return renderToString(h('main', { class: 'static-booking' }, [
       h('a', { href: pages.home[lang][0] }, brand),
-      h('h1', title), h('p', description), h('p', address + ', 74140 Yvoire'),
+      h('h1', heading), h('p', intro), h('p', confirmation),
       h('p', english.value ? 'Enable JavaScript to request a table online, or call the restaurant.' : 'Activez JavaScript pour réserver en ligne ou appelez le restaurant.'),
       h('a', { href: 'tel:+33607691513' }, '+33 6 07 69 15 13'),
       h('p', [h('a', { href: pages.dishes[lang][0] }, english.value ? 'Menu' : 'La carte')]),

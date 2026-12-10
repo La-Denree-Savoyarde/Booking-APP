@@ -104,7 +104,7 @@ La compilation du site produit six pages HTML, un plan de site XML, un manifeste
 
 Le pré-rendu lit uniquement la carte publique et les horaires publiés à la compilation. Si l’API est indisponible, les pages indiquent comment joindre le restaurant. Le navigateur recharge les données à chaque ouverture. Relancer la compilation après une modification importante pour actualiser la version sans JavaScript. Le formulaire interactif et l’annulation nécessitent JavaScript.
 
-Sur le VPS, servir en priorité les fichiers et les index de répertoires. Les liens d’annulation doivent recevoir la page dédiée, avec son en-tête de confidentialité. Exemple à intégrer dans le serveur Nginx du site public, en conservant les règles existantes pour les autres services.
+Sur le VPS, servir en priorité les fichiers et les index de répertoires. La réponse HTML de `/plats/` doit provenir de `plats/index.html`, avec `/plats/` comme URL canonique. La même règle s’applique à la réservation et aux pages anglaises. Un repli général sur `/index.html` masque ces pages aux robots, même quand les fichiers prérendus sont présents. Les liens d’annulation doivent recevoir la page dédiée, avec ses en-têtes de confidentialité et d’indexation. Exemple pour Nginx à intégrer au serveur du site public.
 
 ```nginx
 index index.html;
@@ -118,6 +118,15 @@ location = /acces { return 301 "/#visit-title"; }
 location / { try_files $uri $uri/ =404; }
 ```
 
+Sur le VPS actuel, le conteneur `lds-caddy-1` monte `/opt/lds/Caddyfile` sur `/etc/caddy/Caddyfile` et `/opt/lds/frontend/dist` sur `/srv/frontend`. Dans le bloc de `ladenreesavoyarde.fr` et `www.ladenreesavoyarde.fr`, utiliser le contenu de [public-site.caddy](apps/site/deploy/public-site.caddy) à la place des anciennes directives statiques de repli. Conserver les imports Cloudflare, les en-têtes et la compression existants ainsi que les blocs des autres hôtes.
+
+```sh
+docker exec lds-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+docker exec lds-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+Le workflow frontend transfère les fichiers compilés. L’installation et le rechargement de la règle Caddy sur le VPS s’effectuent séparément. Pour tester le même fragment localement, définir `LDS_SITE_ROOT` vers le dossier `apps/site/dist` compilé, importer le fragment dans un hôte HTTP local, puis lancer `node apps/site/verify-build.mjs --preview=http://127.0.0.1:8180` depuis la racine du dépôt.
+
 Servir le manifeste avec le type `application/manifest+json`. Rediriger la variante www vers le domaine canonique en conservant le chemin. Sur le sous-domaine du personnel, ajouter `X-Robots-Tag: noindex, nofollow`. Le fichier robots de la PWA autorise la lecture de cette directive. L’authentification reste indispensable.
 
-Après publication, vérifier les six URL et soumettre `https://ladenreesavoyarde.fr/sitemap.xml` aux consoles de recherche. Les coordonnées et les descriptions sont celles du site. Vérifier leur cohérence avec la fiche établissement.
+Après publication, GitHub Actions vérifie les six URL, leur langue, leur balise canonique et leurs liens entre versions à partir des réponses HTTP publiques. Pour relancer ce contrôle, exécuter `node apps/site/verify-build.mjs --published` depuis la racine du dépôt. Lorsque le contrôle passe, soumettre `https://ladenreesavoyarde.fr/sitemap.xml` aux consoles de recherche. Les coordonnées et les descriptions sont celles du site. Vérifier leur cohérence avec la fiche établissement.

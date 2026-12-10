@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { ApiError, getSchedule, type PublicSchedule } from '../../../../packages/shared/api'
 import LanguageButton from '../components/LanguageButton.vue'
 import { english, t, pathFor } from '../publicLanguage'
+import { bookingCopy } from '../seo'
 import { services } from '../reservations'
 import ReservationTurnstile from '../components/ReservationTurnstile.vue'
 import { monthStart, restaurantToday, shiftDay, shiftMonth, weekday } from '../../../../packages/shared/dates'
@@ -12,6 +13,7 @@ import { bookingError, newBooking, reservationsApi } from '../reservations'
 
 const route = useRoute()
 const cancellation = computed(() => String(route.params.token || ''))
+const bookingText = computed(() => bookingCopy[english.value ? 'en' : 'fr'])
 const draft = ref(newBooking(restaurantToday()))
 const widget = ref<InstanceType<typeof ReservationTurnstile>>()
 const token = ref('')
@@ -117,7 +119,11 @@ async function submit() {
 <template>
 <IonApp><IonPage><IonContent class="paper"><main class="public-booking">
 <header><RouterLink :to="pathFor('home')">La Denrée Savoyarde</RouterLink><LanguageButton /></header>
-<h1>{{ cancellation ? t('Annuler ma réservation','Cancel my booking') : t('Réserver une table','Book a table') }}</h1>
+<h1>{{ cancellation ? t('Annuler ma réservation','Cancel my booking') : bookingText.heading }}</h1>
+<template v-if="!cancellation && !success && step === 1">
+  <p>{{ bookingText.intro }}</p>
+  <p>{{ bookingText.confirmation }}</p>
+</template>
 <p v-if="success" role="status">{{ success }}</p>
 <form v-else @submit.prevent="advance">
 <p v-if="cancellation">{{ t('Confirmez-vous l’annulation de votre réservation ?', 'Cancel this booking?') }}</p>
