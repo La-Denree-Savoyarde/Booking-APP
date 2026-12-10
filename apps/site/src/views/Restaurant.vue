@@ -14,6 +14,7 @@ import { getSchedule, type PublicSchedule } from '../../../../packages/shared/ap
 import { listPublicMenu, type MenuItem } from '../../../../packages/shared/menuApi'
 import { categories, categoryOf, type Category } from '../../../../packages/shared/menuOrder'
 import LanguageButton from '../components/LanguageButton.vue'
+import SiteLegalLinks from '../components/SiteLegalLinks.vue'
 import { address as restaurantAddress, coordinates, faq } from '../seo'
 import { t, english, pathFor } from '../publicLanguage'
 const route = useRoute()
@@ -62,20 +63,25 @@ const groups = computed(() => {
     dishes: items.value.filter(item => categoryOf(item) === key),
   })).filter(group => group.dishes.length)
 })
-function jumpToGroup(id: string) {
-  const heading = document.getElementById(id)
-  heading?.focus({ preventScroll: true })
-  heading?.scrollIntoView({ block: 'start' })
+function focusAndScroll(id: string) {
+  const target = document.getElementById(id)
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
 }
-const showMap = ref(false)
-
 const pin = [coordinates.latitude, coordinates.longitude].join(',')
 const directions = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(pin)
-const mapPlace = encodeURIComponent('La Denrée Savoyarde, ' + restaurantAddress + ', 74140 Yvoire')
 const mapKey = import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY?.trim()
-const mapUrl = mapKey
-  ? 'https://www.google.com/maps/embed/v1/place?key=' + encodeURIComponent(mapKey) + '&q=' + mapPlace
-  : 'https://maps.google.com/maps?q=' + mapPlace + '&z=16&output=embed'
+const mapURL = mapKey
+  ? 'https://www.google.com/maps/embed/v1/place?' + new URLSearchParams({ key: mapKey, q: pin })
+  : 'https://maps.google.com/maps?' + new URLSearchParams({ q: pin, z: '16', output: 'embed' })
+const mapChoice = ref<'ask' | 'allow' | 'refuse'>('ask')
+const mapControl = ref<HTMLButtonElement>()
+async function chooseMap(choice: typeof mapChoice.value) {
+  mapChoice.value = choice
+  await nextTick()
+  mapControl.value?.focus()
+}
+watch(() => route.meta.page, () => { mapChoice.value = 'ask' })
 const villagePhoto = import.meta.glob('../assets/yvoire.{jpg,jpeg,webp,png}', { eager: true, import: 'default', query: '?url' })
 const villagePhotoUrl = Object.values(villagePhoto)[0] as string | undefined
 const week = computed(() => [1, 2, 3, 4, 5, 6, 0].map(index => {
@@ -101,16 +107,12 @@ function formatDate(date: string) {
 watch(() => route.fullPath, async () => {
   if (route.meta.page !== 'home' || route.hash !== '#visit-title') return
   await nextTick()
-  goToVisit()
+  focusAndScroll('visit-title')
 }, { immediate: true, flush: 'post' })
-function goToVisit() {
-  const heading = document.getElementById('visit-title')
-  heading?.focus({ preventScroll: true })
-  heading?.scrollIntoView({ block: 'start' })
-}
 </script>
 <template>
 <IonApp><IonPage><IonContent :key="String(route.meta.page)" class="paper">
+<a class="skip-link" href="#restaurant-content" @click.prevent="focusAndScroll('restaurant-content')">{{ t('Aller au contenu', 'Skip to content') }}</a>
 <header class="site-header" :class="{ 'on-photo': route.meta.page === 'home' }">
   <RouterLink class="brand" :to="pathFor('home')" :aria-label="t('La Denrée Savoyarde, accueil', 'La Denrée Savoyarde, home')">
     <span class="logo" aria-hidden="true"><img :src="logoPhoto" alt="" /></span>
@@ -127,7 +129,7 @@ function goToVisit() {
     </details>
   </div>
 </header>
-<main :class="{ shell: route.meta.page !== 'home' }">
+<main id="restaurant-content" tabindex="-1" :class="{ shell: route.meta.page !== 'home' }">
 <template v-if="route.meta.page === 'home'">
   <section class="hero">
     <div class="crop hero-photo" aria-hidden="true"><img :src="heroReference" alt="" fetchpriority="high" /></div>
@@ -179,22 +181,28 @@ function goToVisit() {
       <img v-if="villagePhotoUrl" :src="villagePhotoUrl" :alt="t('Une porte du village médiéval d’Yvoire','A gate of the medieval village of Yvoire')" loading="lazy" />
       <p>{{ t('Sur les rives du Léman, les portes médiévales d’Yvoire ouvrent sur des ruelles de pierre qui descendent vers le port. La Denrée Savoyarde se trouve au cœur du village.', 'On Lake Geneva, Yvoire’s medieval gates open onto stone lanes leading down to the harbour. La Denrée Savoyarde sits in the heart of the village.') }}</p>
     </div>
-    <div class="venue-grid">
-      <div class="venue-address">
-        <address><strong>La Denrée Savoyarde</strong><br />{{ restaurantAddress }}<br />74140 Yvoire</address>
-        <a href="tel:+33607691513">06 07 69 15 13</a>
-        <a class="cta" :href="directions" target="_blank" rel="noopener"><IonIcon :icon="navigateOutline" />{{ t('Itinéraire','Get directions') }}</a>
-      </div>
-      <div class="map-panel">
-        <iframe v-if="showMap" :src="mapUrl" :title="t('Carte Google Maps du restaurant','Google map of the restaurant')" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
-        <div v-else-if="!snapshot" class="map-facade">
-          <IonIcon :icon="locationOutline" />
-          <button class="cta" type="button" @click="showMap = true">{{ t('Afficher Google Maps','Load Google Maps') }}</button>
-          <p>{{ t('Google traite des données de navigation quand tu actives la carte.', 'Google processes browsing data when you load the map.') }} <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">{{ t('Confidentialité Google','Google privacy') }} ↗</a></p>
-        </div>
-        <button v-if="showMap" type="button" class="hide-map" @click="showMap = false">{{ t('Masquer la carte','Hide the map') }}</button>
-      </div>
+    <div class="venue-address">
+      <address><strong>La Denrée Savoyarde</strong><br />{{ restaurantAddress }}<br />74140 Yvoire</address>
+      <a href="tel:+33607691513">06 07 69 15 13</a>
+      <a class="cta" :href="directions" target="_blank" rel="noopener noreferrer"><IonIcon :icon="navigateOutline" />{{ t('Itinéraire sur Google Maps','Directions on Google Maps') }}</a>
     </div>
+    <section class="map-panel" aria-labelledby="map-title">
+      <h3 id="map-title">{{ t('Carte Google Maps', 'Google Maps') }}</h3>
+      <template v-if="mapChoice === 'ask'">
+        <p>{{ t('Si vous activez la carte, Google reçoit des données de navigation, dont votre adresse IP, et peut utiliser des cookies pour afficher la carte, mesurer son utilisation et personnaliser ses services.', 'If you enable the map, Google receives browsing data, including your IP address, and may use cookies to display the map, measure usage and personalise its services.') }}
+          <a :href="t('https://policies.google.com/privacy?hl=fr', 'https://policies.google.com/privacy?hl=en')" target="_blank" rel="noopener noreferrer">{{ t('Confidentialité Google', 'Google Privacy Policy') }}</a>.
+        </p>
+        <div class="map-actions">
+          <button ref="mapControl" class="map-choice" type="button" @click="chooseMap('allow')">{{ t('Autoriser Google Maps', 'Allow Google Maps') }}</button>
+          <button class="map-choice" type="button" @click="chooseMap('refuse')">{{ t('Refuser', 'Decline') }}</button>
+        </div>
+      </template>
+      <template v-else-if="mapChoice === 'allow'">
+        <button ref="mapControl" class="map-choice" type="button" @click="chooseMap('refuse')">{{ t('Retirer l’accord et masquer la carte', 'Withdraw consent and hide the map') }}</button>
+        <iframe :src="mapURL" :title="t('Emplacement de La Denrée Savoyarde', 'Location of La Denrée Savoyarde')" referrerpolicy="strict-origin-when-cross-origin" loading="lazy" allowfullscreen></iframe>
+      </template>
+      <button v-else ref="mapControl" class="map-choice" type="button" @click="chooseMap('ask')">{{ t('Modifier mon choix Google Maps', 'Change my Google Maps choice') }}</button>
+    </section>
     <section class="venue-hours" aria-labelledby="hours-title">
       <h3 id="hours-title">{{ t('Horaires d’ouverture','Opening hours') }}</h3>
       <p v-if="loading" role="status">{{ t('Chargement des horaires…','Loading opening hours…') }}</p>
@@ -221,12 +229,13 @@ function goToVisit() {
   </section>
 </template>
 <template v-else><h1>{{ t('La carte','Our menu') }}</h1>
+<p>{{ t('Une question sur les allergènes ? Appelez-nous au', 'Questions about allergens? Call us at') }} <a href="tel:+33607691513">+33 6 07 69 15 13</a>.</p>
 <p>{{ t('Vous êtes plutôt fondue classique ou du genre à regarder d’abord les suggestions ? Commencez par', 'Do you go for a classic fondue or look at the specials first? Start with the') }} <strong>{{ t('Les Fondus', 'Fondues') }}</strong>{{ t(', puis faites un tour du côté des', ', then take a look at the') }} <strong>{{ t('Spécialités franco-suisses', 'French and Swiss specialities') }}</strong>. {{ t('Et si vous avez encore un peu de place, les desserts sont tout en bas.', 'And if you’ve still got room, the desserts are right at the bottom.') }}</p>
 <p v-if="loading" role="status">{{ t('Chargement…','Loading…') }}</p>
 <p v-else-if="failed" role="alert">{{ t('Chargement impossible.','Unable to load.') }} <button @click="load">{{ t('Réessayer','Retry') }}</button></p>
 <template v-else><p v-if="!groups.length">{{ t('Pour connaître la carte du jour, appelez le','For the current menu, call') }} <a href="tel:+33607691513">{{ t('06 07 69 15 13','+33 6 07 69 15 13') }}</a>.</p>
 <div v-if="!snapshot && groups.length > 1" class="menu-links" role="group" :aria-label="t('Rubriques de la carte','Menu sections')">
-  <button v-for="group in groups" :key="group.id" type="button" @click="jumpToGroup(group.id)">{{ group.name }}</button>
+  <button v-for="group in groups" :key="group.id" type="button" @click="focusAndScroll(group.id)">{{ group.name }}</button>
 </div>
 <section v-for="group in groups" :key="group.id">
   <h2 :id="group.id" tabindex="-1">{{ group.name }}</h2>
@@ -237,10 +246,11 @@ function goToVisit() {
   </article>
 </section></template>
 </template></main>
-<footer class="wrap footer" v-if="route.meta.page === 'home'">
+<footer class="wrap footer">
   <RouterLink class="brand" :to="pathFor('home')"><span class="logo" aria-hidden="true"><img :src="logoPhoto" alt="" /></span>La Denrée Savoyarde</RouterLink>
   <RouterLink :to="pathFor('dishes')">{{ t('La carte','Menu') }}</RouterLink>
   <RouterLink :to="{ path: pathFor('home'), hash: '#visit-title' }">{{ t('Nous trouver','Find us') }}</RouterLink>
+  <SiteLegalLinks />
 </footer>
 <nav class="dock" :aria-label="t('Accès rapides','Quick links')">
   <RouterLink :to="pathFor('dishes')"><IonIcon :icon="bookOutline" />{{ t('Carte','Menu') }}</RouterLink>

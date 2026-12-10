@@ -15,6 +15,14 @@ export const pages = {
     fr: ['/reserver/', 'Réserver une table à Yvoire', `Demandez une table à La Denrée Savoyarde, ${address} à Yvoire. Choisissez la date, le service et le nombre de personnes.`],
     en: ['/en/book/', 'Book a table in Yvoire', `Request a table at La Denrée Savoyarde, ${address} in Yvoire. Choose your date, service and party size.`],
   },
+  legal: {
+    fr: ['/mentions-legales/', 'Mentions légales', 'Coordonnées du restaurant La Denrée Savoyarde à Yvoire.'],
+    en: ['/en/legal-notice/', 'Legal notice', 'Contact details for La Denrée Savoyarde in Yvoire.'],
+  },
+  privacy: {
+    fr: ['/confidentialite/', 'Confidentialité', 'Utilisation des données pour les demandes de réservation.'],
+    en: ['/en/privacy/', 'Privacy', 'How personal information is used for booking requests.'],
+  },
 }
 export type Page = keyof typeof pages
 export type Lang = 'fr' | 'en'
@@ -23,11 +31,13 @@ export const bookingCopy = {
     heading: 'On vous garde une table ?',
     intro: `On vous attend au ${address}, à Yvoire. Dites-nous combien vous serez, puis choisissez votre date et votre service.`,
     confirmation: 'Votre table est réservée dès que l’équipe vous confirme la demande.',
+    conditions: 'Aucun paiement en ligne. Pour annuler, utilisez le lien dans l’e-mail de réservation ou appelez le restaurant.',
   },
   en: {
     heading: 'Shall we save you a table?',
     intro: `We’ll see you at ${address} in Yvoire. Tell us how many of you are coming, then choose a date and a sitting.`,
     confirmation: 'Your table is booked once our team confirms your request.',
+    conditions: 'No online payment. To cancel, use the link in your booking email or call the restaurant.',
   },
 }
 export const faq = {

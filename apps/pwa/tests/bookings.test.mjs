@@ -12,7 +12,7 @@ test('contrat des réservations publiques et du personnel', async t => {
   t.after(() => server.close())
   const { reservationsApi: api, newBooking } = await server.ssrLoadModule('/src/reservations.ts')
   const { reservationsApi: site } = await server.ssrLoadModule('/@fs/' + fileURLToPath(new URL('../../site/src/reservations.ts', import.meta.url)).replaceAll('\\', '/'))
-  const draft = newBooking('2030-01-02')
+  const draft = { ...newBooking('2030-01-02'), notes: 'Note pour le personnel' }
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     calls.push({ url, ...options })
@@ -20,7 +20,7 @@ test('contrat des réservations publiques et du personnel', async t => {
     if (url.endsWith('/limited')) return new Response('', { status: 429, headers: { 'Retry-After': '45' } })
     return Response.json({})
   })
-  await site.reserve(draft, 'challenge', false)
+  await site.reserve(draft, 'challenge')
   await api.create(draft)
   await api.list(draft.booking_date)
   await api.update('id', 'confirmed')
@@ -32,7 +32,15 @@ test('contrat des réservations publiques et du personnel', async t => {
     ['PATCH', '/api/v1/staff/bookings/id', 'include'],
     ['DELETE', '/api/v1/bookings/token', 'omit'],
   ])
-  assert.deepEqual(JSON.parse(calls[0].body), { ...draft, turnstile_token: 'challenge', newsletter_opt_in: false })
+  assert.deepEqual(JSON.parse(calls[0].body), {
+    booking_date: draft.booking_date,
+    service_time: draft.service_time,
+    customer_name: draft.customer_name,
+    customer_email: draft.customer_email,
+    customer_phone: draft.customer_phone,
+    party_size: draft.party_size,
+    turnstile_token: 'challenge',
+  })
   assert.deepEqual(JSON.parse(calls[1].body), { ...draft, auto_confirm: true })
   assert.deepEqual(JSON.parse(calls[3].body), { status: 'confirmed' })
   await assert.rejects(api.update('limited', 'confirmed'), /45 s/)

@@ -4,6 +4,7 @@ import { IonApp, IonContent, IonPage } from '@ionic/vue'
 import { useRoute } from 'vue-router'
 import { ApiError, getSchedule, type PublicSchedule } from '../../../../packages/shared/api'
 import LanguageButton from '../components/LanguageButton.vue'
+import SiteLegalLinks from '../components/SiteLegalLinks.vue'
 import { english, t, pathFor } from '../publicLanguage'
 import { bookingCopy } from '../seo'
 import { services } from '../reservations'
@@ -17,7 +18,6 @@ const bookingText = computed(() => bookingCopy[english.value ? 'en' : 'fr'])
 const draft = ref(newBooking(restaurantToday()))
 const widget = ref<InstanceType<typeof ReservationTurnstile>>()
 const token = ref('')
-const newsletter = ref(false)
 const busy = ref(false)
 const error = ref('')
 const success = ref('')
@@ -101,9 +101,10 @@ async function submit() {
       await reservationsApi.cancel(cancel)
       success.value = t('Votre réservation a été annulée.', 'Your booking has been cancelled.')
     } else {
-      const result = await reservationsApi.reserve(draft.value, token.value, newsletter.value)
+      const result = await reservationsApi.reserve(draft.value, token.value)
       success.value = result.status === 'confirmed' ? t('Votre réservation est confirmée.', 'Your booking is confirmed.') :
         t('Votre demande a été reçue. Le restaurant doit encore la confirmer.', 'Request received. The restaurant will review your booking.')
+      draft.value = newBooking(restaurantToday())
     }
   } catch (cause) {
     error.value = bookingError(cause)
@@ -123,6 +124,7 @@ async function submit() {
 <template v-if="!cancellation && !success && step === 1">
   <p>{{ bookingText.intro }}</p>
   <p>{{ bookingText.confirmation }}</p>
+  <p>{{ bookingText.conditions }}</p>
 </template>
 <p v-if="success" role="status">{{ success }}</p>
 <form v-else @submit.prevent="advance">
@@ -151,7 +153,10 @@ async function submit() {
       :aria-label="dateLabel(day.date)" :aria-pressed="day.date === draft.booking_date && day.bookable"
       :disabled="!day.bookable" @click="selectDate(day.date)">{{ day.number }}</button>
   </div>
-  <p v-if="!calendarDays.some(day => day.bookable)" role="status">{{ t('Aucun service publié ce mois-ci.', 'No services are scheduled this month.') }}</p>
+<p v-if="!calendarDays.some(day => day.bookable)" role="status">
+  {{ t('Aucun service publié ce mois-ci. Pour vous renseigner, appelez le', 'No services are scheduled this month. For enquiries, call') }}
+  <a href="tel:+33607691513">+33 6 07 69 15 13</a>.
+</p>
 </template></template>
 <p v-if="step === 3">{{ dateLabel(draft.booking_date) }}</p>
 <template v-if="step === 3">
@@ -169,17 +174,26 @@ async function submit() {
 <label>{{ t('Nom','Name') }}<input v-model.trim="draft.customer_name" autocomplete="name" minlength="2" maxlength="120" required /></label>
 <label>E-mail<input v-model.trim="draft.customer_email" type="email" autocomplete="email" required /></label>
 <label>{{ t('Téléphone (facultatif)','Phone (optional)') }}<input v-model.trim="draft.customer_phone" type="tel" autocomplete="tel" maxlength="30" /></label>
-<label>{{ t('Demande particulière (facultatif)','Special request (optional)') }}<textarea v-model.trim="draft.notes" maxlength="1000"></textarea></label>
-<label><input v-model="newsletter" type="checkbox" /> {{ t('Recevoir les actualités du restaurant','Receive restaurant news') }}</label>
+<p>{{ t('Pour signaler une allergie ou poser une question à la cuisine, appelez le', 'To tell us about an allergy or ask the kitchen a question, call') }}
+  <a href="tel:+33607691513">+33 6 07 69 15 13</a>.
+</p>
+<p>{{ t('Nous utilisons vos coordonnées pour traiter votre demande et gérer votre réservation. Cloudflare Turnstile protège le formulaire contre les envois automatisés.', 'We use your contact details to handle your request and manage your booking. Cloudflare Turnstile protects the form from automated submissions.') }}
+  <a :href="pathFor('privacy')" target="_blank" rel="noopener noreferrer">{{ t('Confidentialité (nouvel onglet)', 'Privacy (opens in a new tab)') }}</a>
+</p>
 <ReservationTurnstile ref="widget" v-model="token" /></template></template>
 <p v-if="error" role="alert">{{ error }}</p>
 <button v-if="cancellation || step !== 2" :disabled="busy || (!cancellation && ((step === 3 && !times.length) || (step === 4 && !token)))">
 {{ busy ? t('Envoi…','Sending…') : cancellation ? t('Confirmer l’annulation','Confirm cancellation') : step === 4 ? t('Envoyer ma demande','Send booking request') : t('Continuer','Continue') }}</button>
 <button v-if="step > 1 && !cancellation" type="button" class="back" :disabled="busy" @click="step--; token=''; error=''">{{ t('Retour','Back') }}</button>
-</form></main></IonContent></IonPage></IonApp>
+</form>
+<footer><SiteLegalLinks /></footer>
+</main></IonContent></IonPage></IonApp>
 </template>
 <style scoped>
-.paper{--background:#faf2e4;--color:#35261e}.public-booking{max-width:32rem;margin:auto;padding:1.4rem 1rem 4rem}header{display:flex;align-items:center;justify-content:space-between}header a{font:bold 1.3rem Georgia;color:inherit}h1{font:2.8rem Georgia;color:#98262b}form{display:grid;gap:1rem}fieldset{display:grid;gap:1rem;padding:1rem;border:1px solid #bea995}input:not([type=radio],[type=checkbox]),textarea{display:block;margin-top:.4rem;padding:.75rem;width:100%;box-sizing:border-box;border:1px solid #bfae9c;border-radius:.5rem;background:white;color:#35261e;font:inherit}button{padding:.85rem 1.2rem;border-radius:2rem;background:#98262b;color:white;font-weight:650}button:disabled{opacity:.55}.back{background:transparent;color:#98262b}
+.paper{--background:#faf2e4;--color:#35261e}.public-booking{max-width:32rem;margin:auto;padding:1.4rem 1rem 4rem}header{display:flex;align-items:center;justify-content:space-between}header a{font:bold 1.3rem Georgia;color:inherit}h1{font:2.8rem Georgia;color:#98262b}form{display:grid;gap:1rem}fieldset{display:grid;gap:1rem;padding:1rem;border:1px solid #bea995}input:not([type=radio],[type=checkbox]){display:block;margin-top:.4rem;padding:.75rem;width:100%;box-sizing:border-box;border:1px solid #8c7969;border-radius:.5rem;background:white;color:#35261e;font:inherit}button{padding:.85rem 1.2rem;border-radius:2rem;background:#98262b;color:white;font-weight:650}button:disabled{opacity:.55}.back{background:transparent;color:#98262b}
+footer { margin-top: 2rem; }
+a { color: #912521; text-decoration: underline; }
+:where(a, button, input, h2):focus-visible { outline: 2px solid #35261e; outline-offset: 3px; }
 </style>
 <style scoped>
 h2 { margin: 0; font: 1.9rem Georgia; }

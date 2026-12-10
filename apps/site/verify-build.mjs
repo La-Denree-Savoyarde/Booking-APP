@@ -18,7 +18,10 @@ async function read(path) {
   return response.text()
 }
 const sitemap = await read('sitemap.xml')
-const pairs = [['/', '/en/'], ['/plats/', '/en/menu/'], ['/reserver/', '/en/book/']]
+const pairs = [
+  ['/', '/en/'], ['/plats/', '/en/menu/'], ['/reserver/', '/en/book/'],
+  ['/mentions-legales/', '/en/legal-notice/'], ['/confidentialite/', '/en/privacy/'],
+]
 const variants = pairs.flatMap(([fr, en]) => [
   { path: fr, lang: 'fr', fr, en, alternate: en },
   { path: en, lang: 'en', fr, en, alternate: fr },
@@ -34,6 +37,9 @@ for (const { path, lang, fr, en, alternate } of variants) {
     .map(([, code, url]) => [code, url])
   assert.deepEqual(languageLinks, [['fr', origin + fr], ['en', origin + en], ['x-default', origin + fr]], path)
   assert(body.includes('href="' + alternate + '"'), 'Missing language link on ' + path)
+  assert(body.includes('href="' + pairs[3][lang === 'fr' ? 0 : 1] + '"'), 'Missing legal link on ' + path)
+  assert(body.includes('href="' + pairs[4][lang === 'fr' ? 0 : 1] + '"'), 'Missing privacy link on ' + path)
+  assert(!body.includes('<iframe'), 'Map loaded before consent on ' + path)
   assert.equal(html.match(/<h1[ >]/g)?.length, 1)
   assert.match(html, /name="description"/)
   assert(!html.includes('noindex'))

@@ -64,6 +64,12 @@ Appliquer la migration 00004 du back. Configurer `VITE_TURNSTILE_SITE_KEY` dans 
 
 Pour les liens d’annulation, régler `FRONTEND_BASE_URL` sur l’origine du site public et servir `/cancel/index.html` pour `/cancel/<token>`. Le client doit confirmer avant toute annulation.
 
+### À transmettre au développeur de Booking-API
+
+- **Newsletter** — Fournir le contrat d’inscription sur consentement facultatif, la preuve du consentement et un lien individuel dans chaque e-mail de campagne. Confirmer par e-mail et rendre la désinscription effective dans la liste utilisée pour les envois. Le contrat peut aussi passer par un prestataire de newsletter.
+- **Allergies** — Prévoir un champ facultatif distinct, rejeter les données d’allergie en l’absence de consentement explicite et réserver l’accès à l’équipe habilitée. Préciser la durée de conservation et le mécanisme de retrait du consentement avant d’activer le champ public. Le formulaire renvoie actuellement vers le téléphone.
+- **Réservations** — Appliquer la durée de conservation décidée pour l’adresse e-mail de réservation, jusqu’au début du créneau, et préciser le traitement des annulations, journaux et sauvegardes. Confirmer la règle effectivement appliquée pour mettre à jour la politique de confidentialité. Tester sur une base et une boîte de réception dédiées.
+
 ## Prototype autonome
 
 Les fichiers ci-dessous décrivent la maquette indépendante de la PWA connectée.
@@ -94,13 +100,15 @@ Conserver les secrets GitHub `VPS_HOST` et `VPS_SSH_KEY`. Définir la clé publi
 
 ## Référencement et pré-rendu
 
-La compilation du site produit six pages HTML, un plan de site XML, un manifeste et une page d’annulation non indexable. Les liens historiques en `/#/...` restent utilisables avec JavaScript. Le site sert les mêmes informations aux visiteurs et aux robots.
+La compilation du site produit dix pages HTML, un plan de site XML, un manifeste et une page d’annulation non indexable. Les liens historiques en `/#/...` restent utilisables avec JavaScript. Le site sert les mêmes informations aux visiteurs et aux robots.
 
 | Français | Anglais |
 | --- | --- |
 | `/` | `/en/` |
 | `/plats/` | `/en/menu/` |
 | `/reserver/` | `/en/book/` |
+| `/mentions-legales/` | `/en/legal-notice/` |
+| `/confidentialite/` | `/en/privacy/` |
 
 Le pré-rendu lit uniquement la carte publique et les horaires publiés à la compilation. Si l’API est indisponible, les pages indiquent comment joindre le restaurant. Le navigateur recharge les données à chaque ouverture. Relancer la compilation après une modification importante pour actualiser la version sans JavaScript. Le formulaire interactif et l’annulation nécessitent JavaScript.
 
@@ -129,4 +137,4 @@ Le workflow frontend transfère les fichiers compilés. L’installation et le r
 
 Servir le manifeste avec le type `application/manifest+json`. Rediriger la variante www vers le domaine canonique en conservant le chemin. Sur le sous-domaine du personnel, ajouter `X-Robots-Tag: noindex, nofollow`. Le fichier robots de la PWA autorise la lecture de cette directive. L’authentification reste indispensable.
 
-Après publication, GitHub Actions vérifie les six URL, leur langue, leur balise canonique et leurs liens entre versions à partir des réponses HTTP publiques. Pour relancer ce contrôle, exécuter `node apps/site/verify-build.mjs --published` depuis la racine du dépôt. Lorsque le contrôle passe, soumettre `https://ladenreesavoyarde.fr/sitemap.xml` aux consoles de recherche. Les coordonnées et les descriptions sont celles du site. Vérifier leur cohérence avec la fiche établissement.
+Après publication, GitHub Actions vérifie les URL publiques, leur langue, leur balise canonique et leurs liens entre versions à partir des réponses HTTP publiques. Pour relancer ce contrôle, exécuter `node apps/site/verify-build.mjs --published` depuis la racine du dépôt. Lorsque le contrôle passe, soumettre `https://ladenreesavoyarde.fr/sitemap.xml` aux consoles de recherche. Les coordonnées et les descriptions sont celles du site. Vérifier leur cohérence avec la fiche établissement.

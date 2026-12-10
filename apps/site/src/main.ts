@@ -17,10 +17,12 @@ if (location.hash.startsWith('#/')) {
 }
 const restaurant = () => import('./views/Restaurant.vue')
 const booking = () => import('./views/PublicBooking.vue')
+const siteInformation = () => import('./views/SiteInformation.vue')
+const publicViews = { home: restaurant, dishes: restaurant, booking, legal: siteInformation, privacy: siteInformation }
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    ...publicPaths.map(route => ({ ...route, component: route.meta.page === 'booking' ? booking : restaurant })),
+    ...publicPaths.map(route => ({ ...route, component: publicViews[route.meta.page] })),
     { path: '/cancel/:token', meta: { page: 'cancel' }, component: booking },
     { path: '/en/cancel/:token', meta: { page: 'cancel' }, component: booking },
     { path: '/lieu', alias: '/acces', redirect: '/#visit-title' },

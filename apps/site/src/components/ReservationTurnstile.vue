@@ -31,12 +31,13 @@ function loadWidget() {
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { t } from '../publicLanguage'
 
 const emit = defineEmits<{ 'update:modelValue': [token: string] }>()
 defineProps<{ modelValue: string }>()
 const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim()
 const host = ref<HTMLElement>()
-const error = ref('')
+const error = ref<'unavailable' | 'failed'>()
 let generation = 0
 let remove: (() => void) | undefined
 
@@ -49,18 +50,18 @@ function clear() {
 
 async function reset() {
   clear()
-  error.value = ''
+  error.value = undefined
   if (!sitekey) {
-    error.value = 'La vérification de sécurité est indisponible.'
+    error.value = 'unavailable'
     return
   }
   const current = generation
-  function update(token = '', message = '') {
+  function update(token = '', message?: 'failed') {
     if (current !== generation) return
     error.value = message
     emit('update:modelValue', token)
   }
-  const fail = () => update('', 'La vérification a échoué. Veuillez réessayer.')
+  const fail = () => update('', 'failed')
   try {
     const api = await loadWidget()
     if (current !== generation || !host.value) return
@@ -85,7 +86,10 @@ defineExpose({ reset })
 <template>
   <div ref="host"></div>
   <p v-if="error" role="alert">
-    {{ error }}
-    <button v-if="sitekey" type="button" @click="reset">Réessayer</button>
+    {{ error === 'unavailable'
+      ? t('La vérification de sécurité est indisponible.', 'The security check is unavailable.')
+      : t('La vérification a échoué.', 'The security check failed.') }}
+    <button v-if="sitekey" type="button" @click="reset">{{ t('Réessayer', 'Try again') }}</button>
+    <a href="tel:+33607691513">{{ t('Appeler le restaurant', 'Call the restaurant') }}</a>
   </p>
 </template>

@@ -2,6 +2,8 @@ import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import Restaurant from './src/views/Restaurant.vue'
+import SiteInformation from './src/views/SiteInformation.vue'
+import SiteLegalLinks from './src/components/SiteLegalLinks.vue'
 import { publicPaths } from './src/routes'
 import { english } from './src/publicLanguage'
 import { pages, brand, address, bookingCopy, origin, head } from './src/seo'
@@ -34,21 +36,23 @@ export async function render(page, lang, data) {
   english.value = lang === 'en'
   const other = english.value ? 'fr' : 'en'
   if (page === 'booking') {
-    const { heading, intro, confirmation } = bookingCopy[lang]
+    const { heading, intro, confirmation, conditions } = bookingCopy[lang]
     return renderToString(h('main', { class: 'static-booking' }, [
       h('a', { href: pages.home[lang][0] }, brand),
-      h('h1', heading), h('p', intro), h('p', confirmation),
+      h('h1', heading), h('p', intro), h('p', confirmation), h('p', conditions),
       h('p', english.value ? 'Enable JavaScript to request a table online, or call the restaurant.' : 'Activez JavaScript pour réserver en ligne ou appelez le restaurant.'),
       h('a', { href: 'tel:+33607691513' }, '+33 6 07 69 15 13'),
       h('p', [h('a', { href: pages.dishes[lang][0] }, english.value ? 'Menu' : 'La carte')]),
       h('a', { href: pages.booking[other][0], hreflang: other }, other.toUpperCase()),
+      h('footer', [h(SiteLegalLinks)]),
     ]))
   }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: publicPaths.map(route => ({ ...route, component: Restaurant })),
   })
-  const app = createSSRApp(Restaurant).provide('snapshot', data).use(router)
+  const view = page === 'legal' || page === 'privacy' ? SiteInformation : Restaurant
+  const app = createSSRApp(view).provide('snapshot', data).use(router)
   await router.push(pages[page][lang][0])
   await router.isReady()
   return renderToString(app)
