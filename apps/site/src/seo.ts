@@ -1,9 +1,6 @@
+import { address, coordinates, email, phone, postalCode, town } from './contact'
 export const origin = 'https://ladenreesavoyarde.fr'
 export const brand = 'La Denrée Savoyarde'
-export const address = '36 rue de l’Église'
-export const coordinates = { latitude: 46.37015, longitude: 6.327449 }
-export const directions = 'https://www.google.com/maps/dir/?api=1&destination=' +
-  encodeURIComponent([coordinates.latitude, coordinates.longitude].join(','))
 export const pages = {
   home: {
     fr: ['/', 'Bar à fondue et restaurant savoyard à Yvoire', 'On se retrouve autour d’un caquelon à La Denrée Savoyarde, à Yvoire. Fondues suisses et savoyardes de février à octobre et pendant les vacances de Noël.'],
@@ -62,8 +59,8 @@ export function head(page: Page | 'cancel', lang: Lang) {
   const image = origin + '/icon-512.png'
   const restaurant = {
     '@type': 'Restaurant', '@id': origin + '/#restaurant', name: brand, url: origin + '/',
-    image, logo: origin + '/icon-512.png', telephone: '+33607691513',
-    address: { '@type': 'PostalAddress', streetAddress: address, postalCode: '74140', addressLocality: 'Yvoire', addressRegion: 'Haute-Savoie', addressCountry: 'FR' },
+    image, logo: origin + '/icon-512.png', telephone: phone.e164, email,
+    address: { '@type': 'PostalAddress', streetAddress: address, postalCode, addressLocality: town, addressRegion: 'Haute-Savoie', addressCountry: 'FR' },
     geo: { '@type': 'GeoCoordinates', ...coordinates },
     servesCuisine: ['Savoyarde', 'Française'], hasMenu: origin + pages.dishes[lang][0],
     acceptsReservations: origin + pages.booking[lang][0],

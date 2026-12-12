@@ -6,11 +6,12 @@ import SiteInformation from './src/views/SiteInformation.vue'
 import SiteLegalLinks from './src/components/SiteLegalLinks.vue'
 import { publicPaths } from './src/routes'
 import { english } from './src/publicLanguage'
-import { pages, brand, address, bookingCopy, origin, head } from './src/seo'
+import { pages, brand, bookingCopy, origin, head } from './src/seo'
 import { listPublicMenu } from '../../packages/shared/menuApi'
 import { getSchedule } from '../../packages/shared/api'
 
-export { address, origin, head, pages }
+import { phone, visitingAddress } from './src/contact'
+export { phone, visitingAddress, origin, head, pages }
 
 async function optional(label, read, fallback) {
   try {
@@ -27,6 +28,7 @@ export async function snapshot() {
     optional('hours', getSchedule, undefined),
   ])
   return {
+    updated: Date.now(),
     items: menu.filter(item => item.is_visible).sort((a,b) => (a.display_order ?? 0) - (b.display_order ?? 0)),
     schedule,
   }
@@ -41,7 +43,7 @@ export async function render(page, lang, data) {
       h('a', { href: pages.home[lang][0] }, brand),
       h('h1', heading), h('p', intro), h('p', confirmation), h('p', conditions),
       h('p', english.value ? 'Enable JavaScript to request a table online, or call the restaurant.' : 'Activez JavaScript pour réserver en ligne ou appelez le restaurant.'),
-      h('a', { href: 'tel:+33607691513' }, '+33 6 07 69 15 13'),
+      h('a', { href: phone.href }, english.value ? phone.international : phone.national),
       h('p', [h('a', { href: pages.dishes[lang][0] }, english.value ? 'Menu' : 'La carte')]),
       h('a', { href: pages.booking[other][0], hreflang: other }, other.toUpperCase()),
       h('footer', [h(SiteLegalLinks)]),

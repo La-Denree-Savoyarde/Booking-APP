@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { IonIcon } from '@ionic/vue'
+import Icon from '../../../../packages/shared/Icon.vue'
 import {
   addOutline, arrowBackOutline, calendarClearOutline, calendarOutline, chevronBackOutline,
   chevronDownOutline, chevronForwardOutline, closeOutline, imageOutline, personOutline,
@@ -27,7 +27,7 @@ defineProps<{ name: keyof typeof icons }>()
 </script>
 
 <template>
-  <IonIcon class="app-icon" :icon="icons[name]" aria-hidden="true" />
+  <Icon class="app-icon" :icon="icons[name]" aria-hidden="true" />
 </template>
 
 <style scoped>

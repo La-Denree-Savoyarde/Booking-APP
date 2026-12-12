@@ -13,7 +13,7 @@ const target = computed(() => ({
 </script>
 
 <template>
-  <RouterLink :to="target" :hreflang="english ? 'fr' : 'en'" :aria-label="english ? 'Passer en français' : 'Switch to English'">
-    <slot>{{ english ? 'FR' : 'EN' }}</slot>
+  <RouterLink :to="target" :hreflang="english ? 'fr' : 'en'" :aria-label="english ? 'FR · Passer en français' : 'EN · Switch to English'">
+    {{ english ? 'FR' : 'EN' }}
   </RouterLink>
 </template>

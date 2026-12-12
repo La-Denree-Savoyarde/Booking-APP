@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onDeactivated, ref, shallowRef } from 'vue'
+import { inject, computed, nextTick, onActivated, onDeactivated, ref, shallowRef } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
 import '../adminForms.css'
 import { categories, categoryOf, customSectionKey, moveOrders, nextOrder } from '../../../../packages/shared/menuOrder'
 import { cleanSectionName, customDescriptionLimit, sectionNameLimit, validSectionName } from '../../../../packages/shared/menuSections'
 import { createMenuApi, type MenuItem } from '../menuApi'
 
+import { publishedPhoto } from '../../../../packages/shared/menuApi'
+const offline = inject('offline', ref(false))
 const formatPrice = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
 const sortItems = (items: MenuItem[]) => [...items].sort((a, b) =>
   (a.display_order ?? 0) - (b.display_order ?? 0),
@@ -48,32 +50,62 @@ onDeactivated(() => {
   dialog.value?.close()
   sectionDialog.value?.close()
 })
-async function choosePhoto(event:Event){
-  const input=event.target as HTMLInputElement
-  const file=input.files?.[0]
-  if(!file)return
-  input.value=''
-  const url=URL.createObjectURL(file)
-  photoBusy.value=true
-  error.value=''
-  try{
-    const image=new Image()
-    image.src=url
-    await image.decode()
-    const canvas=document.createElement('canvas')
-    const scale=Math.min(1,900/Math.max(image.width,image.height))
-    canvas.width=Math.max(1,Math.round(image.width*scale))
-    canvas.height=Math.max(1,Math.round(image.height*scale))
-    const ctx=canvas.getContext('2d')
-    if(!ctx)throw new Error()
-    ctx.drawImage(image,0,0,canvas.width,canvas.height)
-    photo.value=canvas.toDataURL('image/jpeg',.86)
-  }catch{error.value='Photo illisible. Essayez une image JPEG ou PNG.'}
-  finally{URL.revokeObjectURL(url);photoBusy.value=false}
+const source = shallowRef<HTMLImageElement>()
+const zoom = ref(1)
+const horizontal = ref(50)
+const vertical = ref(50)
+let generation = 0
+function clearPhoto() {
+  generation++
+  source.value = undefined
+  photo.value = ''
+  photoBusy.value = false
 }
-function keepPhoto(id:string){
-  if(photo.value)photos.value.set(id,photo.value)
-  else photos.value.delete(id)
+function crop(preview = false) {
+  const image = source.value
+  if (!image) return
+  const width = Math.min(image.width, image.height * 1.5) / zoom.value
+  const height = width / 1.5
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(Math.min(preview ? 510 : 1200, width)))
+  canvas.height = Math.max(1, Math.round(canvas.width / 1.5))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Recadrage impossible.')
+  ctx.drawImage(image, (image.width - width) * horizontal.value / 100, (image.height - height) * vertical.value / 100,
+    width, height, 0, 0, canvas.width, canvas.height)
+  photo.value = canvas.toDataURL('image/jpeg', .82)
+}
+async function choosePhoto(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  input.value = ''
+  const id = ++generation
+  const url = URL.createObjectURL(file)
+  photoBusy.value = true
+  error.value = ''
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    if (id !== generation) return
+    zoom.value = 1
+    horizontal.value = vertical.value = 50
+    source.value = image
+    crop(true)
+  } catch {
+    if (id === generation) error.value = 'Photo illisible. Essayez une image JPEG ou PNG.'
+  } finally {
+    URL.revokeObjectURL(url)
+    if (id === generation) photoBusy.value = false
+  }
+}
+function previewPhoto(item: MenuItem) {
+  return photos.value.get(item.id) ?? publishedPhoto(item)
+}
+function keepPhoto(id: string) {
+  if (photo.value === (editingItem.value && publishedPhoto(editingItem.value) || '')) photos.value.delete(id)
+  else photos.value.set(id, photo.value)
 }
 function add(){
   cancelEdit()
@@ -218,7 +250,7 @@ function refresh() {
 }
 
 function resetForm() {
-  photo.value=''
+  clearPhoto()
   category.value = ''
   editingItem.value = undefined
   title.value = ''
@@ -230,7 +262,7 @@ function resetForm() {
 async function editItem(item: MenuItem) {
   category.value = categoryOf(item) ?? ''
   editingItem.value = item
-  photo.value=photos.value.get(item.id)??''
+  photo.value = previewPhoto(item) ?? ''
   title.value = item.title
   description.value = item.description ?? ''
   const digits = String(item.price_cents).padStart(3, '0')
@@ -250,7 +282,7 @@ function cancelEdit() {
 }
 
 function saveItem() {
-  if (!items.value || busy.value) return
+  if (!items.value || busy.value || photoBusy.value || offline.value) return
   const amount = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(price.value.trim())
   const cents = amount ? Number(amount[1] + (amount[2] ?? '').padEnd(2, '0')) : NaN
   if (!title.value.trim() || !Number.isSafeInteger(cents)) {
@@ -259,6 +291,10 @@ function saveItem() {
     return
   }
 
+  if (source.value) {
+    try { crop() }
+    catch { error.value = 'Cette photo ne peut pas être recadrée.'; return }
+  }
   const original = editingItem.value
   const input = {
     title: title.value.trim(),
@@ -300,8 +336,8 @@ function changeVisibility(item: MenuItem) {
 }
 </script>
 <template>
-<section class="admin">
-  <div class="row"><h1>La carte</h1><button class="primary" :disabled="busy || !items" @click="add">＋ Ajouter</button></div>
+<section class="admin" :data-local-photos="photos.size || undefined">
+  <div class="row"><h1>La carte</h1><button class="primary" :disabled="busy || !items || offline" @click="add">＋ Ajouter</button></div>
   <p v-if="items">{{ items.filter(i=>i.is_visible).length }} sur {{ items.length }} visibles sur le site</p>
   <p v-if="busy" role="status">Chargement…</p>
   <p v-if="notice" class="note" role="status">{{ notice }}</p>
@@ -318,16 +354,17 @@ function changeVisibility(item: MenuItem) {
     </select>
   </div>
   <div class="row menu-actions">
-    <button class="plain" :disabled="busy || !items" @click="openSectionDialog">Nouvelle rubrique</button>
+    <button class="plain" :disabled="busy || !items || offline" @click="openSectionDialog">Nouvelle rubrique</button>
     <button class="plain" :disabled="busy" @click="refresh">Actualiser</button>
     <button class="plain" :disabled="busy" :aria-expanded="previewOpen" @click="togglePreview">{{ previewOpen?'Fermer l’aperçu':'Aperçu public' }}</button>
   </div>
   <section v-if="previewOpen" class="note">
     <h2>Carte du site</h2>
+    <p v-if="photos.size">Les modifications de photos sont visibles ici uniquement. Elles seront perdues à la déconnexion ou au rechargement.</p>
     <p v-if="previewError" role="alert">{{ previewError }}</p>
     <p v-else-if="!publicItems">Chargement…</p>
     <p v-else-if="!publicItems.length">Aucun plat visible.</p>
-    <p v-for="i in publicItems" :key="i.id">{{ i.title }} · {{ formatPrice.format(i.price_cents/100) }}<small>{{ i.description }}</small></p>
+    <p v-for="i in publicItems" :key="i.id"><img v-if="previewPhoto(i)" class="preview" :src="previewPhoto(i)" alt="" loading="lazy">{{ i.title }} · {{ formatPrice.format(i.price_cents/100) }}<small>{{ i.description }}</small></p>
   </section>
   <p v-if="items && !groups.length">{{ items.length?'Aucun plat ne correspond aux filtres.':'Ajoutez votre premier plat.' }}</p>
   <section v-for="group in groups" :key="group.label">
@@ -335,12 +372,12 @@ function changeVisibility(item: MenuItem) {
     <small v-if="!group.category">Touchez un plat pour choisir sa rubrique.</small>
     <div class="box">
       <div v-for="item in group.entries" :key="item.id" class="row line">
-        <button class="plain row grow dish" :disabled="busy" :aria-label="'Modifier '+item.title" @click="editItem(item)">
-          <img v-if="photos.get(item.id)" :src="photos.get(item.id)" alt="">
+        <button class="plain row grow dish" :disabled="busy || offline" :aria-label="'Modifier '+item.title" @click="editItem(item)">
+          <img v-if="previewPhoto(item)" :src="previewPhoto(item)" alt="">
           <span v-else class="placeholder"><AppIcon name="image-plus"/></span>
           <span class="grow">{{ item.title }}<small>{{ item.description }}</small>{{ formatPrice.format(item.price_cents/100) }}<small v-if="photos.has(item.id)">Photo locale</small></span>
         </button>
-        <button class="plain toggle" role="switch" :aria-label="'Afficher '+item.title+' sur le site'" :aria-checked="item.is_visible" :disabled="busy" @click="changeVisibility(item)">
+        <button class="plain toggle" role="switch" :aria-label="'Afficher '+item.title+' sur le site'" :aria-checked="item.is_visible" :disabled="busy || offline" @click="changeVisibility(item)">
           <span></span>{{ item.is_visible?'Visible':'Masqué' }}
         </button>
       </div>
@@ -353,7 +390,7 @@ function changeVisibility(item: MenuItem) {
     <form @submit.prevent="saveSection">
       <label>Nom de la rubrique<input v-model="sectionName" :maxlength="sectionNameLimit" :disabled="busy" required autofocus></label>
       <p v-if="error" role="alert">{{ error }}</p>
-      <button class="primary wide" type="submit" :disabled="busy">Créer la rubrique</button>
+      <button class="primary wide" type="submit" :disabled="busy || offline">Créer la rubrique</button>
     </form>
   </dialog>
   <dialog ref="dialog" aria-labelledby="dish-title" @cancel="(busy||photoBusy) && $event.preventDefault()" @close="resetForm">
@@ -361,7 +398,7 @@ function changeVisibility(item: MenuItem) {
       <button :disabled="busy||photoBusy" @click="dialog?.close()">Fermer</button>
     </div>
     <form @submit.prevent="saveItem">
-      <fieldset :disabled="busy||photoBusy">
+      <fieldset :disabled="busy || photoBusy || offline">
         <label>Nom<input ref="nameInput" v-model="title" maxlength="150" required></label>
         <label>Rubrique<select v-model="category" :required="!editingItem||!!categoryOf(editingItem)">
           <option value="" :disabled="!editingItem||!!categoryOf(editingItem)">{{ editingItem?'À classer':'Choisir une rubrique' }}</option>
@@ -370,10 +407,16 @@ function changeVisibility(item: MenuItem) {
         <label>Prix (€)<input v-model="price" inputmode="decimal" required></label>
         <label>Description<textarea v-model="description" :maxlength="customDescriptionLimit(customSection)" rows="2"></textarea></label>
         <label class="check"><input v-model="visible" type="checkbox">Afficher le plat sur le site</label>
-        <label>Photo · aperçu local<input type="file" accept="image/*" @change="choosePhoto"></label>
+        <label>Prendre une photo<input type="file" accept="image/*" capture="environment" @change="choosePhoto"></label>
+        <label>Choisir dans la galerie<input type="file" accept="image/*" @change="choosePhoto"></label>
         <small>La photo reste sur cet appareil jusqu’au rechargement ou à la déconnexion. Elle ne sera pas publiée.</small>
         <p v-if="photoBusy" role="status">Préparation de la photo…</p>
-        <template v-if="photo"><img class="preview" :src="photo" alt="Aperçu local du plat"><button type="button" @click="photo=''">Retirer la photo</button></template>
+        <div v-if="source" class="crop-controls">
+          <label>Zoom<input v-model.number="zoom" type="range" min="1" max="3" step=".05" @input="crop(true)"></label>
+          <label>Horizontal<input v-model.number="horizontal" type="range" min="0" max="100" @input="crop(true)"></label>
+          <label>Vertical<input v-model.number="vertical" type="range" min="0" max="100" @input="crop(true)"></label>
+        </div>
+        <template v-if="photo"><img class="preview" :src="photo" alt="Aperçu local du plat"><button type="button" @click="clearPhoto">Retirer la photo</button></template>
         <template v-if="editingItem && categoryOf(editingItem) && category===categoryOf(editingItem)">
           <h3>Ordre dans la rubrique</h3>
           <small>Le déplacement est enregistré immédiatement.</small>
@@ -403,4 +446,7 @@ function changeVisibility(item: MenuItem) {
 .toggle[aria-checked=true] span { background:#13765d }
 .toggle[aria-checked=true] span::before { margin-left:auto }
 .preview { display:block; width:100%; max-height:180px; object-fit:contain; margin:1rem 0 }
+.crop-controls input[type="range"] { accent-color: var(--pine); border: none; margin: 0; padding: 0; min-height: 44px; }
+.crop-controls label { margin: 0; }
+.preview { border-radius: .4rem; }
 </style>

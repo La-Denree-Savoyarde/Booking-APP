@@ -78,7 +78,11 @@ if (httpOrigin) {
   assert.match(await read('llms.txt'), /La Denrée Savoyarde/)
 
   // Exercise populated pages even when the live restaurant has not published its menu.
-  const { render } = await import('./node_modules/.prerender/render.mjs')
+  const { render, phone, visitingAddress } = await import('./node_modules/.prerender/render.mjs')
+  const home = await read('index.html')
+  assert(home.includes(phone.href) && home.includes(phone.e164))
+  const info = await read('llms.txt')
+  assert(info.includes(phone.international) && info.includes(visitingAddress))
   const sample = {
     items: [
       { id: 'main', title: 'Test <plat>', price_cents: 1234, is_visible: true, display_order: 101_000_000 },

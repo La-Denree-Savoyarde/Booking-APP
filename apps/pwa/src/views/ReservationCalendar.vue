@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onDeactivated, onActivated, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, nextTick, onDeactivated, onActivated, ref, watch } from 'vue'
+import { createDayCache } from '../dayCache'
+import { calendarKeys } from '../../../../packages/shared/calendarKeys'
 import AppIcon from '../components/AppIcon.vue'
 import ManualReservationForm from '../components/ManualReservationForm.vue'
 import DailyService from '../components/DailyService.vue'
-import { bookingError, reservationsApi, type Booking } from '../reservations'
+import { bookingError, type Booking } from '../reservations'
 import type { PublicSchedule } from '../bookingApi'
 import { scheduleForDate, type ScheduleDraft } from '../schedule'
 import {
@@ -12,9 +14,13 @@ import {
 } from '../reservationDemo'
 
 const props = defineProps<{ readOnly: boolean; drafts: readonly ScheduleDraft[]; schedule?: PublicSchedule }>()
-const today = restaurantToday()
-const day = ref(today)
-const reservations = ref<Booking[]>([])
+const today = ref(restaurantToday())
+const day = ref(today.value)
+const cache = createDayCache()
+const sync = computed(() => cache.entries.get(day.value)?.readAt)
+const online = ref(navigator.onLine)
+const foreground = ref(!document.hidden)
+const trigger = ref<HTMLButtonElement>()
 const failure = ref('')
 const loading = ref(false)
 const revision = ref(0)
@@ -41,6 +47,10 @@ const month = computed(() => {
   for (let date = firstOfMonth.value; date < end; date = shiftDay(date, 1)) dates.push(date)
   return dates
 })
+const dates = computed(() => monthly.value ? month.value : week.value)
+const reservations = computed(() => dates.value.flatMap(date => cache.entries.get(date)?.rows ?? []))
+const displayedDate = computed(() => formatDay(day.value, monthly.value
+  ? { month: 'long', year: 'numeric' } : { day: 'numeric', month: 'long', year: 'numeric' }))
 const rows = computed(() => reservations.value.map(booking => ({
   booking, date: booking.booking_date, time: booking.service_time,
   party: booking.party_size, name: booking.customer_name, table: booking.table_label || '',
@@ -66,7 +76,8 @@ function closed(date: string) {
 function dayDescription(date: string) {
   const label = formatDay(date, { dateStyle: 'full' })
   const booked = bookedDays.value.has(date)
-  return [label, booked ? 'Réservations' : '', closed(date) ? 'Fermé' : ''].filter(Boolean).join(' · ')
+  const spoken = monthly.value ? label : weekdays[weekday(date)] + label.slice(label.indexOf(' '))
+  return [spoken, booked ? 'Réservations' : '', closed(date) ? 'Fermé' : ''].filter(Boolean).join(' · ')
 }
 
 function selectDay(date: string) {
@@ -89,35 +100,80 @@ function chooseDate() {
   dateDialog.value?.close()
 }
 
-watch([() => monthly.value ? firstOfMonth.value : week.value[0], monthly, revision, serviceMode, visible], async (_, __, cleanup) => {
-  if (serviceMode.value || !visible.value) return
+let force = false
+function reload() { force = true; revision.value++ }
+watch([day, monthly, revision, serviceMode, visible, foreground, online], async (_, __, cleanup) => {
+  if (!visible.value || !foreground.value || !online.value || serviceMode.value) {
+    cache.retain(serviceMode.value && visible.value && foreground.value && online.value ? [restaurantToday()] : [])
+    loading.value = false
+    return
+  }
   let active = true
-  const controller = new AbortController()
-  cleanup(() => { active = false; controller.abort() })
-  const dates = [...(monthly.value ? month.value : week.value)].sort((a,b) => Number(b === day.value) - Number(a === day.value))
+  cleanup(() => { active = false })
+  const queue = [day.value, ...dates.value.filter(date => date !== day.value)]
+  cache.retain(queue)
+  const fresh = force
+  force = false
   loading.value = true
   failure.value = ''
-  reservations.value = []
   async function loadDays() {
-    while (active && dates.length && !failure.value) {
-      const date = dates.shift()!
-      try {
-        const result = await reservationsApi.list(date, controller.signal)
-        if (active) reservations.value.push(...(result.bookings ?? []))
-      } catch (cause) { if (active) failure.value = bookingError(cause) }
+    while (active && queue.length) {
+      const date = queue.shift()!
+      try { await cache.read(date, fresh) }
+      catch (cause) {
+        if (!active) return
+        failure.value = bookingError(cause)
+        if (cause instanceof Error && 'status' in cause && [401,403,429].includes(Number(cause.status))) queue.length = 0
+      }
     }
   }
   await Promise.all(Array.from({ length: 4 }, loadDays))
   if (active) loading.value = false
 }, { immediate: true })
-onDeactivated(() => { visible.value = false; serviceMode.value = false })
-onActivated(() => { visible.value = true })
+let midnight: number
+function resume() {
+  window.clearTimeout(midnight)
+  foreground.value = !document.hidden
+  online.value = navigator.onLine
+  if (!visible.value || !foreground.value) return
+  const current = restaurantToday()
+  if (day.value === today.value) day.value = current
+  today.value = current
+  revision.value++
+  midnight = window.setTimeout(checkDay, 60000 - Date.now() % 60000)
+}
+function checkDay() {
+  if (today.value !== restaurantToday()) resume()
+  else midnight = window.setTimeout(checkDay, 60000 - Date.now() % 60000)
+}
+function reconnect() { force = true; resume() }
+function pause() {
+  window.clearTimeout(midnight)
+  window.removeEventListener('online', reconnect)
+  window.removeEventListener('offline', resume)
+  document.removeEventListener('visibilitychange', resume)
+}
+onDeactivated(() => { pause(); visible.value = false; serviceMode.value = false })
+onBeforeUnmount(() => { pause(); cache.clear() })
+onActivated(() => {
+  visible.value = true
+  window.addEventListener('online', reconnect)
+  window.addEventListener('offline', resume)
+  document.addEventListener('visibilitychange', resume)
+  resume()
+})
+async function closeService() {
+  serviceMode.value = false
+  await nextTick()
+  trigger.value?.focus()
+}
 
 function addReservation() {
   reservationForm.value?.open(day.value, mealFilter.value === '13:30' ? '13:30' : '12:00')
 }
 
 function saveReservation(booking: Booking) {
+  cache.invalidate(booking.booking_date)
   selectDay(booking.booking_date)
   mealFilter.value = 'Journée'
   notice.value = 'Réservation enregistrée.'
@@ -128,24 +184,26 @@ onDeactivated(() => dateDialog.value?.close())
 </script>
 
 <template>
-  <DailyService v-if="serviceMode" :read-only="readOnly" @close="serviceMode = false" />
+  <DailyService v-if="serviceMode" :cache="cache" :read-only="readOnly" @close="closeService" />
   <section v-else class="booking-view" aria-label="Calendrier des réservations">
     <header class="bar title">
       <div>
         <h1>Réservations</h1>
-        <small><button type="button" :disabled="loading" @click="revision++">{{ loading ? 'Chargement…' : 'Actualiser' }}</button></small>
+        <small><button type="button" :disabled="loading || !online" @click="reload">{{ loading ? 'Chargement…' : 'Actualiser' }}</button></small>
       </div>
-      <button v-if="!readOnly" type="button" class="primary" @click="addReservation"><AppIcon name="plus" /> Ajouter</button>
+      <button v-if="!readOnly" type="button" class="primary" :disabled="!online" @click="addReservation"><AppIcon name="plus" /> Ajouter</button>
     </header>
-    <button type="button" class="service-entry" @click="serviceMode = true">Mode service <span aria-hidden="true">→</span></button>
+    <button type="button" ref="trigger" class="service-entry" @click="serviceMode = true">Mode service <span aria-hidden="true">→</span></button>
+    <small v-if="sync" role="status">Dernière lecture du jour sélectionné le {{ new Date(sync).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }) }}</small>
+    <p v-else-if="!online" role="status">Aucune donnée en mémoire pour cette date.</p>
     <p v-if="failure" role="alert">Calendrier incomplet. {{ failure }}</p>
     <div :class="{ 'month-panel': monthly }">
       <div class="bar calendar-bar">
         <button class="flat arrow" type="button" :aria-label="monthly ? 'Mois précédent' : 'Semaine précédente'" @click="move(-1)">
           <AppIcon name="chevron-left" />
         </button>
-        <button class="flat calendar-title" type="button" :aria-label="monthly ? 'Choisir le mois' : 'Choisir une date'" @click="openDateDialog">
-          {{ formatDay(day, monthly ? { month: 'long', year: 'numeric' } : { day: 'numeric', month: 'long', year: 'numeric' }) }}
+        <button class="flat calendar-title" type="button" :aria-label="displayedDate + (monthly ? ' · Choisir le mois' : ' · Choisir une date')" @click="openDateDialog">
+          {{ displayedDate }}
           <AppIcon name="chevron-down" />
         </button>
         <button class="flat arrow" type="button" :aria-label="monthly ? 'Mois suivant' : 'Semaine suivante'" @click="move(1)">
@@ -155,10 +213,10 @@ onDeactivated(() => dateDialog.value?.close())
           <AppIcon :name="monthly ? 'calendar-days' : 'calendar-range'" />{{ monthly ? 'Semaine' : 'Mois' }}
         </button>
       </div>
-      <div v-if="monthly" class="date-grid month">
+      <div v-if="monthly" @keydown="calendarKeys" class="date-grid month">
         <small v-for="weekdayName in weekdays" :key="weekdayName">{{ weekdayName }}</small>
         <span v-for="index in weekday(firstOfMonth)" :key="'blank-' + index" aria-hidden="true"></span>
-        <button v-for="date in month" :key="date" class="bubble" type="button"
+        <button v-for="date in month" :key="date" data-day class="bubble" type="button"
           :class="{ selected: date === day, today: date === today }"
           :aria-pressed="date === day" :aria-label="dayDescription(date)" @click="selectDay(date)">
           {{ Number(date.slice(8)) }}
@@ -168,11 +226,11 @@ onDeactivated(() => dateDialog.value?.close())
           </span>
         </button>
       </div>
-      <div v-else class="date-grid week">
-        <button v-for="(date, index) in week" :key="date" type="button"
+      <div v-else @keydown="calendarKeys" class="date-grid week">
+        <button v-for="(date, index) in week" :key="date" data-day type="button"
           :class="{ selected: date === day, today: date === today }"
           :aria-pressed="date === day" :aria-label="dayDescription(date)" @click="selectDay(date)">
-          <small>{{ weekdays[index] }}</small>
+          <small aria-hidden="true">{{ weekdays[index] }}</small>
           {{ Number(date.slice(8)) }}
           <span class="markers" aria-hidden="true">
             <i v-if="bookedDays.has(date)" class="dot"></i>
@@ -212,9 +270,9 @@ onDeactivated(() => dateDialog.value?.close())
         </button>
       </div>
     </section>
-    <p v-if="!loading && !failure && !groups.length">Aucune réservation pour cette sélection.</p>
+    <p v-if="sync && !loading && !failure && !groups.length">Aucune réservation pour cette sélection.</p>
 
-    <ManualReservationForm ref="reservationForm" :read-only="readOnly" @save="saveReservation" />
+    <ManualReservationForm ref="reservationForm" :read-only="readOnly || !online" @save="saveReservation" />
     <dialog ref="dateDialog" aria-labelledby="select-date-title">
       <header class="bar">
         <h2 id="select-date-title">{{ monthly ? 'Choisir le mois' : 'Choisir une date' }}</h2>
@@ -253,7 +311,7 @@ button { display: inline-flex; align-items: center; justify-content: center; gap
 .calendar-title { flex: 1; text-transform: capitalize; }
 .calendar-title :deep(.app-icon), .view-choice :deep(.app-icon) { width: 14px; height: 14px; }
 .arrow { flex: none; width: 44px; }
-.view-choice { min-height: 34px; padding: 5px 7px; font-size: 12px; border-radius: 8px; color: var(--soft); }
+.view-choice { min-height: 44px; padding: 5px 7px; font-size: 12px; border-radius: 8px; color: var(--soft); }
 .date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
 .week { gap: 2px; }
 .date-grid button { padding: 4px 1px; flex-direction: column; border: 0; gap: 2px; background: transparent; }
@@ -303,5 +361,9 @@ input { display: block; width: 100%; margin-top: 4px; font-size: 16px; }
 @media (max-width: 359px) {
   .calendar-bar .arrow { width: 36px; }
   .calendar-title { font-size: 14px; }
+}
+.booking-view { container-type: inline-size; }
+@container (min-width: 650px) {
+  .booking-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .5rem; }
 }
 </style>

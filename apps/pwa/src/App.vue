@@ -1,14 +1,23 @@
 <script setup lang="ts">
-import { IonApp, IonContent, IonPage } from '@ionic/vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { h, provide, defineAsyncComponent, computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { vFlyout } from '../../../packages/shared/flyout'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from './components/AppIcon.vue'
-import ReservationCalendar from './views/ReservationCalendar.vue'
-import MenuAdmin from './views/MenuAdmin.vue'
-import ScheduleAdmin from './views/ScheduleAdmin.vue'
 import LoginAdmin from './views/LoginAdmin.vue'
 import type { ScheduleDraft } from './schedule'
 import { ApiError, bookingApi, type Credentials, type PublicSchedule, type Session } from './bookingApi'
+
+import { registerSW } from 'virtual:pwa-register'
+import { allowMotion } from '../../../packages/shared/transition'
+
+const feedback = {
+  delay: 150,
+  loadingComponent: () => h('p', { role: 'status' }, 'Chargement…'),
+  errorComponent: () => h('p', { role: 'alert' }, 'Écran indisponible. Vérifiez votre connexion puis rouvrez cette rubrique.'),
+}
+const ReservationCalendar = defineAsyncComponent({ ...feedback, loader: () => import('./views/ReservationCalendar.vue') })
+const MenuAdmin = defineAsyncComponent({ ...feedback, loader: () => import('./views/MenuAdmin.vue') })
+const ScheduleAdmin = defineAsyncComponent({ ...feedback, loader: () => import('./views/ScheduleAdmin.vue') })
 
 const views = {
   calendar: 'Réservations',
@@ -19,6 +28,29 @@ const views = {
 const icons = { calendar: 'calendar', menu: 'utensils', schedule: 'clock' } as const
 const route = useRoute()
 const router = useRouter()
+const offline = ref(!navigator.onLine)
+provide('offline', offline)
+const updateReady = ref(false)
+const updating = ref(false)
+let registration: ServiceWorkerRegistration | undefined
+let checked = 0
+const activate = registerSW({
+  onNeedRefresh() { updateReady.value = true },
+  onRegisteredSW(_, worker) { registration = worker },
+})
+async function applyUpdate() {
+  if (authBusy.value || updating.value || offline.value) return
+  if (document.querySelector('dialog[open]')) return
+  if (!window.confirm('Recharger l’application ? Les saisies, photos locales et simulations non publiées seront perdues.')) return
+  updating.value = true
+  try { await activate(true) }
+  finally { updating.value = false }
+}
+function checkVersion() {
+  if (document.hidden || offline.value || !registration || Date.now() - checked < 3600000) return
+  checked = Date.now()
+  void registration.update().catch(() => { checked = 0 })
+}
 const ready = ref(false)
 const drafts = ref<ScheduleDraft[]>([])
 const schedule = ref<PublicSchedule>()
@@ -54,8 +86,8 @@ watch([ready, view, () => route.name], () => {
 watch(view, () => {
   showInstallHelp.value = false
   if (account.value) account.value.open = false
-  void page.value?.closest<HTMLElement & { scrollToTop: () => Promise<void> }>('ion-content')?.scrollToTop()
-  const heading = page.value?.querySelector('h1')
+  window.scrollTo(0, 0)
+  const heading = page.value?.querySelector('h1') ?? page.value
   heading?.setAttribute('tabindex', '-1')
   heading?.focus({ preventScroll: true })
 }, { flush: 'post' })
@@ -158,7 +190,8 @@ watch(sessionKey, key => {
 
 async function recheckSession() {
   const current = session.value
-  if (!current || authBusy.value || document.hidden) return
+  checkVersion()
+  if (!current || authBusy.value || document.hidden || offline.value) return
   try {
     const active = await bookingApi.me()
     if (session.value === current && (active.user_id !== current.user_id || active.role !== current.role)) expireSession()
@@ -170,13 +203,26 @@ async function recheckSession() {
   }
 }
 
+async function restore() {
+  offline.value = !navigator.onLine
+  if (offline.value) return
+  if (session.value) {
+    await recheckSession()
+    if (session.value) void loadSchedule()
+  } else {
+    authError.value = ''
+    await runAuth(() => loadSession())
+  }
+}
 watch(() => route.name, recheckSession)
 onMounted(async () => {
+  window.addEventListener('online', restore)
+  window.addEventListener('offline', restore)
   standalone.addEventListener('change', updateInstallState)
   window.addEventListener('booking-session-expired', expireSession)
   document.addEventListener('visibilitychange', recheckSession)
   try {
-    await loadSession()
+    if (!offline.value) await loadSession()
   } catch (cause) {
     authError.value = errorMessage(cause)
   } finally {
@@ -185,6 +231,8 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  window.removeEventListener('online', restore)
+  window.removeEventListener('offline', restore)
   standalone.removeEventListener('change', updateInstallState)
   window.removeEventListener('booking-session-expired', expireSession)
   document.removeEventListener('visibilitychange', recheckSession)
@@ -192,66 +240,57 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <IonApp>
-    <IonPage>
-      <IonContent>
-        <div class="service-shell">
-          <header class="service-header">
-            <span class="monogram" aria-hidden="true">LD</span>
-            <strong>La Denrée Savoyarde</strong>
-            <details v-if="session" ref="account" class="account">
-              <summary aria-label="Compte et déconnexion"><AppIcon name="user" /></summary>
-              <div class="account-menu">
-                <strong>{{ session.role === 'admin' ? 'Administrateur' : 'Employé' }}</strong>
-                <small>{{ session.user_id }}</small>
-                <button v-if="!installed" type="button" :aria-expanded="showInstallHelp" @click="showInstallHelp = !showInstallHelp">Installer l’app</button>
-                <p v-if="showInstallHelp && !installed" class="install-help">
-                  {{ appleMobile ? 'Dans Safari, ouvrez Partager, puis Sur l’écran d’accueil et Ajouter.' :
-                    android ? 'Dans Chrome, ouvrez le menu ⋮, puis Ajouter à l’écran d’accueil ou Installer l’application.' :
-                    'Dans Chrome ou Edge, utilisez l’icône d’installation dans la barre d’adresse, si elle est proposée.' }}
-                </p>
-                <button type="button" :disabled="authBusy" @click="logout">Se déconnecter</button>
-              </div>
-            </details>
-          </header>
-
-          <main ref="page" class="service-main">
-            <p v-if="!ready" role="status">Vérification de la session…</p>
-            <template v-else-if="!session">
-              <h1>Connexion</h1>
-              <LoginAdmin :submitting="authBusy"
-                :step="challengeId ? 'second-factor' : 'credentials'" :error="authError"
-                @credentials="login" @verify="verify" @cancel="cancelChallenge" />
-            </template>
-            <template v-else>
-              <p v-if="authError" role="alert">{{ authError }}</p>
-              <KeepAlive :key="sessionKey ?? undefined">
-                <ReservationCalendar v-if="view === 'calendar'" :read-only="session.role !== 'admin'" :drafts="drafts" :schedule="schedule" />
-                <MenuAdmin v-else-if="view === 'menu'" />
-                <ScheduleAdmin v-else-if="view === 'schedule'" v-model:drafts="drafts" v-model:schedule="schedule"
-                  :admin="session.role === 'admin'" :schedule-error="scheduleError" @reload="loadSchedule" />
-              </KeepAlive>
-            </template>
-          </main>
-
-          <nav v-if="session" class="service-nav" aria-label="Navigation principale">
-            <RouterLink v-for="id in navigation" :key="id" :to="{ name: id }">
-              <AppIcon :name="icons[id]" />{{ views[id] }}
-            </RouterLink>
-          </nav>
+  <div class="service-shell">
+    <header class="service-header">
+      <span class="monogram" aria-hidden="true">LD</span>
+      <strong>La Denrée Savoyarde</strong>
+      <details v-if="session" v-flyout ref="account" class="account">
+        <summary aria-label="Compte et déconnexion"><AppIcon name="user" /></summary>
+        <div class="account-menu">
+          <strong>{{ session.role === 'admin' ? 'Administrateur' : 'Employé' }}</strong>
+          <small>{{ session.user_id }}</small>
+          <button v-if="!installed" type="button" :aria-expanded="showInstallHelp" @click="showInstallHelp = !showInstallHelp">Installer l’app</button>
+          <p v-if="showInstallHelp && !installed" class="install-help">
+            {{ appleMobile ? 'Dans Safari, ouvrez Partager, puis Sur l’écran d’accueil et Ajouter.' :
+              android ? 'Dans Chrome, ouvrez le menu ⋮, puis Ajouter à l’écran d’accueil ou Installer l’application.' :
+              'Dans Chrome ou Edge, utilisez l’icône d’installation dans la barre d’adresse, si elle est proposée.' }}
+          </p>
+          <button type="button" :disabled="authBusy || offline" @click="logout">Se déconnecter</button>
         </div>
-      </IonContent>
-    </IonPage>
-  </IonApp>
+      </details>
+    </header>
+
+    <main tabindex="-1" ref="page" class="service-main">
+      <p v-if="offline" role="status" class="connection">{{ session ? 'Hors connexion · Consultation des données en mémoire uniquement.' : 'Hors connexion. La session sera vérifiée dès le retour du réseau.' }}</p>
+      <p v-if="updateReady && !offline" class="connection" role="status">Nouvelle version disponible. <button type="button" :disabled="updating || authBusy" @click="applyUpdate">Mettre à jour</button></p>
+      <p v-if="!ready" role="status">Vérification de la session…</p>
+      <template v-else-if="!session">
+        <h1>Connexion</h1>
+        <LoginAdmin v-if="!offline" :submitting="authBusy"
+          :step="challengeId ? 'second-factor' : 'credentials'" :error="authError"
+          @credentials="login" @verify="verify" @cancel="cancelChallenge" />
+      </template>
+      <template v-else>
+        <p v-if="authError" role="alert">{{ authError }}</p>
+        <KeepAlive :key="sessionKey ?? undefined">
+          <ReservationCalendar v-if="view === 'calendar'" :read-only="session.role !== 'admin'" :drafts="drafts" :schedule="schedule" />
+          <MenuAdmin v-else-if="view === 'menu' && session.role === 'admin'" />
+          <ScheduleAdmin v-else-if="view === 'schedule'" v-model:drafts="drafts" v-model:schedule="schedule"
+            :admin="session.role === 'admin'" :schedule-error="scheduleError" @reload="loadSchedule" />
+        </KeepAlive>
+      </template>
+    </main>
+
+    <nav v-if="session" class="service-nav" aria-label="Navigation principale">
+      <RouterLink :view-transition="allowMotion()" v-for="id in navigation" :key="id" :to="{ name: id }">
+        <AppIcon :name="icons[id]" />{{ views[id] }}
+      </RouterLink>
+    </nav>
+  </div>
 </template>
 
 <style>
-ion-content { --background: #eaf0ea; --color: #173831; }
 .service-shell {
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
   --paper: #fff;
   --bg: #f6f6ef;
   --ink: #173831;
@@ -260,10 +299,11 @@ ion-content { --background: #eaf0ea; --color: #173831; }
   --pine: #105949;
   --mint: #dff1e8;
   --amber: #ffebc5;
-  width: min(100%, 416px);
+  width: 100%;
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
   margin-inline: auto;
   background: var(--bg);
   color: var(--ink);
@@ -303,7 +343,7 @@ ion-content { --background: #eaf0ea; --color: #173831; }
   z-index: 2;
   bottom: 0;
   display: flex;
-  padding: 6px calc(6px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(6px + var(--safe-left));
+  padding: 6px calc(6px + var(--safe-right)) max(6px, var(--safe-bottom)) calc(6px + var(--safe-left));
   background: var(--paper);
   border-top: 1px solid var(--line);
 }
@@ -344,9 +384,21 @@ ion-content { --background: #eaf0ea; --color: #173831; }
 }
 .account-menu button { min-height: 44px; padding-inline: 10px; border: 1px solid var(--line); border-radius: 12px; color: inherit; background: var(--bg); cursor: pointer; }
 .install-help { margin: 0; line-height: 1.5; }
-@media (min-width: 460px) {
-  .service-shell { width: min(100% - 32px, 680px); min-height: calc(100% - 32px); margin-block: 16px; border: 1px solid var(--line); border-radius: 25px; }
+@media (min-width: 960px) and (min-height: 680px) and (display-mode: browser) {
+  .service-shell { width: min(100% - 32px, 920px); min-height: calc(100dvh - 32px); margin-block: 16px; border: 1px solid var(--line); border-radius: 25px; }
   .service-header { border-radius: 24px 24px 0 0; }
   .service-nav { border-radius: 0 0 24px 24px; }
 }
+.service-main { width: min(100%, 920px); margin-inline: auto; }
+.service-header { padding-block: calc(5px + var(--safe-top)) 5px; }
+.service-nav a { text-decoration: none; }
+@media (max-height: 520px) {
+  .service-header { position: static; }
+  .service-nav a { flex-direction: row; min-height: 44px; }
+}
+@media (display-mode: standalone) {
+  .service-header,.service-nav { padding-inline: max(var(--safe-left), 1rem, (100% - 888px)/2) max(var(--safe-right), 1rem, (100% - 888px)/2); }
+}
+.connection { background: var(--amber); padding: .7rem; }
+.connection button { text-decoration: underline; min-height: 44px; }
 </style>

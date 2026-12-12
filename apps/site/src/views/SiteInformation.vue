@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { IonApp, IonContent, IonPage } from '@ionic/vue'
+import { phone, email, visitingAddress } from '../contact'
 import { useRoute } from 'vue-router'
 import LanguageButton from '../components/LanguageButton.vue'
 import SiteLegalLinks from '../components/SiteLegalLinks.vue'
@@ -10,7 +10,7 @@ const route = useRoute()
 </script>
 
 <template>
-  <IonApp><IonPage><IonContent class="paper">
+  <div class="paper">
     <div class="site-information">
       <header>
         <RouterLink :to="pathFor('home')">{{ brand }}</RouterLink>
@@ -28,9 +28,9 @@ const route = useRoute()
         <h2>{{ t('Établissement', 'Restaurant') }}</h2>
         <address>{{ brand }}<br />{{ t('Adresse déclarée', 'Registered establishment address') }} · 12 rue de l’Église, 74140 Yvoire, France</address>
         <p>SIRET · 421 731 258 00024</p>
-        <p>{{ t('Adresse du restaurant', 'Visiting address') }} · 36 rue de l’Église, 74140 Yvoire, France<br />
-          <a href="tel:+33607691513">+33 6 07 69 15 13</a><br />
-          <a href="mailto:contact@ladenreesavoyarde.fr">contact@ladenreesavoyarde.fr</a>
+        <p>{{ t('Adresse du restaurant', 'Visiting address') }} · {{ visitingAddress }}<br />
+          <a :href="phone.href">{{ phone.international }}</a><br />
+          <a :href="'mailto:' + email">{{ email }}</a>
         </p>
         <h2>{{ t('Hébergement', 'Hosting') }}</h2>
         <address>OVH SAS (OVHcloud)<br />2 rue Kellermann, 59100 Roubaix, France</address>
@@ -55,18 +55,18 @@ const route = useRoute()
         </p>
         <h2>{{ t('Vos droits', 'Your rights') }}</h2>
         <p>{{ t('Pour demander l’accès, la rectification ou l’effacement de vos données, exercer vos autres droits ou poser une question sur leur utilisation, contactez le restaurant.', 'To request access, correction or deletion, exercise your other rights, or ask how your data is used, contact the restaurant.') }}
-          <a href="mailto:contact@ladenreesavoyarde.fr">contact@ladenreesavoyarde.fr</a>.
+          <a :href="'mailto:' + email">{{ email }}</a>.
           {{ t('Vous pouvez aussi adresser une réclamation à la', 'You can also lodge a complaint with the French data protection authority, the') }}
           <a href="https://www.cnil.fr/fr/adresser-une-plainte">CNIL</a>.
         </p>
       </main>
       <footer><SiteLegalLinks /></footer>
     </div>
-  </IonContent></IonPage></IonApp>
+  </div>
 </template>
 
 <style scoped>
-.paper { --background: #faf2e4; --color: #35261e; }
+.paper { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); color: var(--color); background: var(--background); min-height: 100svh; --background: #faf2e4; --color: #35261e; }
 .site-information { max-width: 42rem; margin: auto; padding: 1.4rem 1rem 3rem; line-height: 1.6; }
 header { display: flex; justify-content: space-between; gap: 1rem; }
 h1, h2 { font-family: Georgia, serif; }

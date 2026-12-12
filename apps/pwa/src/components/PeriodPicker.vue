@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { calendarKeys } from '../../../../packages/shared/calendarKeys'
 import { computed, ref } from 'vue'
 
 const start = defineModel<string>('start', { required: true })
@@ -57,17 +58,17 @@ function finish(e:PointerEvent) {
 }
 </script>
 <template>
-  <p>Glissez sur les jours ou touchez la première puis la dernière date, même dans un autre mois.</p>
+  <p>Glissez horizontalement ou touchez la première puis la dernière date, même dans un autre mois.</p>
   <div class="box calendar">
     <div class="row">
       <button type="button" aria-label="Mois précédent" @click="move(-1)">‹</button>
       <strong aria-live="polite">{{ label }}</strong>
       <button type="button" aria-label="Mois suivant" @click="move(1)">›</button>
     </div>
-    <div class="days" @pointermove="slide" @pointerup="finish" @pointercancel="finish">
+    <div class="days" @keydown="calendarKeys" @pointermove="slide" @pointerup="finish" @pointercancel="finish">
       <small v-for="d in ['Lun','Mar','Mer','Jeu','Ven','Sam','Dim']" :key="d">{{ d }}</small>
       <span v-for="n in blanks" :key="n"></span>
-      <button v-for="(d,i) in dates" :key="d" type="button" :data-period-day="d"
+      <button v-for="(d,i) in dates" :key="d" type="button" data-day :data-period-day="d"
         :aria-label="(i+1)+' '+label" :aria-pressed="d>=start && d<=end"
         :class="{edge:d===start || d===end}" @pointerdown="down($event,d)" @click="$event.detail===0 && tap(d)">{{ i+1 }}</button>
     </div>
@@ -83,9 +84,9 @@ function finish(e:PointerEvent) {
 <style scoped>
 .calendar { padding:.45rem }
 .calendar strong::first-letter { text-transform:uppercase }
-.days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px 0; text-align:center; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
+.days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px 0; text-align:center; touch-action:pan-y pinch-zoom; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
 .days small { padding:.65rem 0 .2rem }
-.admin .days button { padding:0; border:0; border-radius:50px; background:#f5f6f1 }
+.admin .days button { min-height:44px; padding:0; border:0; border-radius:50px; background:#f5f6f1 }
 .admin .days [aria-pressed=true] { background:#dff1e8; border-radius:6px }
 .admin .days button.edge { background:#105949; color:white; border-radius:50px }
 .admin input { padding:.3rem }

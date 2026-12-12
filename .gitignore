@@ -3,3 +3,10 @@ dist/
 *.tsbuildinfo
 .env.local
 .env.*.local
+apps/*/public/apple-touch-icon.png
+apps/*/public/icon-maskable.png
+apps/site/public/optimized/
+apps/site/src/pictures.json
+playwright-report/
+test-results/
+.lighthouse/

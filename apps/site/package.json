@@ -3,12 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build && node prerender.mjs && node verify-build.mjs",
+    "dev": "node ../../scripts/images.mjs site && vite",
+    "build": "node ../../scripts/images.mjs site && vue-tsc --noEmit && vite build && node prerender.mjs && node verify-build.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@ionic/vue": "^8.0.0",
     "ionicons": "^7.0.0",
     "vue": "^3.5.0",
     "vue-router": "^4.5.0"

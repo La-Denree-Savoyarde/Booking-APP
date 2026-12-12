@@ -23,6 +23,7 @@ const baseUrl = (import.meta.env.VITE_BOOKING_API_BASE_URL?.trim()
   || import.meta.env.VITE_MENU_API_BASE_URL?.trim() || '/api/v1').replace(/\/+$/, '')
 
 export async function request<T>(path: string, method = 'GET', body?: unknown, isPublic = false, signal?: AbortSignal): Promise<T> {
+  if (method !== 'GET' && typeof navigator !== 'undefined' && navigator.onLine === false) throw new NetworkError()
   const headers = new Headers({ Accept: 'application/json' })
   if (body !== undefined) headers.set('Content-Type', 'application/json')
   let response: Response

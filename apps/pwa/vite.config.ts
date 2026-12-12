@@ -18,6 +18,12 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     vue(),
     VitePWA({
+      registerType: 'prompt',
+      workbox: {
+        cleanupOutdatedCaches: true,
+        navigateFallbackDenylist: [/^\/api(?:\/|$)/],
+        globPatterns: ['**/*.{html,css,js,png,woff2,svg,webmanifest}'],
+      },
       manifest: {
         name: 'La Denrée Savoyarde · Panel admin',
         short_name: 'La Denrée',
@@ -25,12 +31,12 @@ export default defineConfig(({ mode }) => ({
         id: '/',
         start_url: '/',
         scope: '/',
-        icons: [192, 512].map(size => ({
+        icons: [{ src: '/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }, ...[192, 512].map(size => ({
           src: '/icon-' + size + '.png', sizes: size + 'x' + size, type: 'image/png',
-        })),
+        }))],
         display: 'standalone',
-        theme_color: '#132f39',
-        background_color: '#f4f6f5',
+        theme_color: '#103e36',
+        background_color: '#f6f6ef',
       },
     }),
   ],

@@ -1,9 +1,6 @@
-import { IonicVue } from '@ionic/vue'
+import '../../../packages/shared/base.css'
+import '../../../packages/shared/viewport'
 import { createApp } from 'vue'
-import '@ionic/vue/css/core.css'
-import '@ionic/vue/css/normalize.css'
-import '@ionic/vue/css/structure.css'
-import '@ionic/vue/css/typography.css'
 import { createRouter, createWebHashHistory, RouterView } from 'vue-router'
 import App from './App.vue'
 
@@ -19,4 +16,4 @@ const router = createRouter({
   ],
 })
 
-createApp(RouterView).use(IonicVue).use(router).mount('#app')
+createApp(RouterView).use(router).mount('#app')

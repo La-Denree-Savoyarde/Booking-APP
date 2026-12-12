@@ -42,6 +42,26 @@ jobs:
             exit 1
           fi
 
+      - name: Install browser engines
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+
+      - name: Check critical journeys, layouts and accessibility
+        run: pnpm test:e2e
+
+      - name: Check transfer budgets and mobile Lighthouse scores
+        run: pnpm audit:front
+
+      - name: Save browser traces and audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-checks
+          include-hidden-files: true
+          if-no-files-found: ignore
+          path: |
+            test-results/
+            .lighthouse/
+
       - name: Deploy the staff PWA
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: appleboy/scp-action@v0.1.7

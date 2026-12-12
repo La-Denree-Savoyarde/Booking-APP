@@ -2,17 +2,20 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ManualReservationForm from './ManualReservationForm.vue'
 import { ApiError, NetworkError } from '../../../../packages/shared/api'
-import { reservationsApi, type Booking } from '../reservations'
+import type { Booking } from '../reservations'
+import type { DayCache } from '../dayCache'
 import { formatDay, restaurantToday, statusLabels } from '../reservationDemo'
 
-defineProps<{ readOnly: boolean }>()
+const props = defineProps<{ readOnly: boolean; cache: DayCache }>()
+const heading = ref<HTMLElement>()
 defineEmits<{ close: [] }>()
 const form = ref<InstanceType<typeof ManualReservationForm>>()
 const clock = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' })
 const now = ref(new Date())
 const day = ref(restaurantToday(now.value))
-const rows = ref<Booking[]>([])
-const lastRead = ref('')
+const entry = computed(() => props.cache.entries.get(day.value))
+const rows = computed(() => entry.value?.rows ?? [])
+const lastRead = computed(() => entry.value && clock.format(entry.value.readAt))
 const loading = ref(false)
 const offline = ref(!navigator.onLine)
 const error = ref('')
@@ -42,38 +45,31 @@ const matches = computed(() => {
       .some(value => value && searchKey(value).includes(key)),
   )] as const).filter(([, bookings]) => bookings.length)
 })
-let controller: AbortController | undefined
 let timer: number
-
-async function refresh() {
+let revision = 0
+async function refresh(force = false) {
   if (document.hidden) return
-  controller?.abort()
-  const request = new AbortController()
-  controller = request
+  const id = ++revision
   now.value = new Date()
   const date = restaurantToday(now.value)
-  if (date !== day.value) {
-    day.value = date
-    rows.value = []
-    lastRead.value = ''
-  }
+  if (date !== day.value) { day.value = date; query.value = ''; props.cache.retain([date]) }
   offline.value = !navigator.onLine
   loading.value = !offline.value
   if (offline.value) return
   try {
-    const result = await reservationsApi.list(date, request.signal)
-    if (request.signal.aborted) return
-    rows.value = result.bookings ?? []
-    lastRead.value = clock.format(new Date())
-    error.value = ''
+    await props.cache.read(date, force)
+    if (id === revision) error.value = ''
   } catch (cause) {
-    if (request.signal.aborted) return
+    if (id !== revision) return
     offline.value = !navigator.onLine || cause instanceof NetworkError
     error.value = cause instanceof ApiError ? cause.message : 'Actualisation impossible.'
-  } finally {
-    if (!request.signal.aborted) loading.value = false
-  }
+  } finally { if (id === revision) loading.value = false }
 }
+function saved(booking: Booking) {
+  props.cache.invalidate(booking.booking_date)
+  void refresh()
+}
+function reconnect() { void refresh(true) }
 
 const supportsWake = 'wakeLock' in navigator
 const keepAwake = ref(false)
@@ -111,22 +107,24 @@ async function syncWake() {
 function resume() {
   window.clearInterval(timer)
   void syncWake()
-  if (document.hidden) { controller?.abort(); return }
+  if (document.hidden) { revision++; return }
   void refresh()
-  timer = window.setInterval(refresh, 60000)
+  timer = window.setTimeout(resume, 60000 - Date.now() % 60000)
 }
 onMounted(() => {
+  window.scrollTo(0, 0)
+  heading.value?.focus({ preventScroll: true })
   document.addEventListener('visibilitychange', resume)
-  window.addEventListener('online', refresh)
-  window.addEventListener('offline', refresh)
+  window.addEventListener('online', reconnect)
+  window.addEventListener('offline', resume)
   resume()
 })
 onBeforeUnmount(() => {
   window.clearInterval(timer)
-  controller?.abort()
+  revision++
   document.removeEventListener('visibilitychange', resume)
-  window.removeEventListener('online', refresh)
-  window.removeEventListener('offline', refresh)
+  window.removeEventListener('online', reconnect)
+  window.removeEventListener('offline', resume)
   keepAwake.value = false
   void syncWake()
 })
@@ -134,7 +132,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="daily-service">
-    <header><h1>Mode service</h1><button type="button" @click="$emit('close')">Calendrier</button></header>
+    <header><h1 ref="heading" tabindex="-1">Mode service</h1><button type="button" @click="$emit('close')">Calendrier</button></header>
     <div class="service-card">
       <p>{{ formatDay(day, { dateStyle: 'full' }) }}</p>
       <template v-if="lastRead">
@@ -150,7 +148,7 @@ onBeforeUnmount(() => {
       <strong v-if="offline">Hors connexion</strong><strong v-else-if="error">{{ error }}</strong>
       <span v-if="lastRead">Dernière lecture à {{ lastRead }}</span>
       <span v-else-if="loading">Chargement des réservations…</span>
-    </span><button type="button" :disabled="loading" @click="refresh">Actualiser</button></div>
+    </span><button type="button" :disabled="loading" @click="refresh(true)">Actualiser</button></div>
     <label v-if="supportsWake" class="wake"><input v-model="keepAwake" type="checkbox" @change="syncWake"> Garder l’écran allumé</label>
     <p v-if="wakeError" role="status">{{ wakeError }}</p>
     <label v-if="groups.length" class="search">Rechercher une réservation
@@ -167,7 +165,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
     <p v-if="lastRead && !groups.length">Aucune réservation active aujourd’hui.</p>
-    <ManualReservationForm ref="form" :read-only="readOnly || offline" @save="refresh" />
+    <ManualReservationForm ref="form" :read-only="readOnly || offline" @save="saved" />
   </section>
 </template>
 
@@ -175,12 +173,12 @@ onBeforeUnmount(() => {
 .daily-service header, .sync, .service-list button { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
 .daily-service header { flex-wrap: wrap; margin-bottom: 1rem; }
 button { min-height: 44px; padding: .5rem .8rem; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: .75rem; font: inherit; }
-.service-card { padding: clamp(1.1rem, 4vw, 2rem); border-radius: 1.2rem; background: #103e36; color: #fffaf2; }
-.service-card p { margin: 0 0 1.2rem; color: #e9cea4; text-transform: capitalize; }
+.service-card { padding: .85rem 1rem; border-radius: .65rem; background: #103e36; color: #fffaf2; }
+.service-card p { margin: 0 0 .3rem; color: #e9cea4; text-transform: capitalize; }
 .daily-service h2 { margin: 1.1rem 0 .55rem; font-size: 1.15rem; }
 .service-card h2 { margin: 0; font: 1.2rem Georgia, serif; }
 .next-time { display: block; font: clamp(3rem, 14vw, 5rem)/1.05 Georgia, serif; margin-block: .3rem 1rem; }
-.totals { display: grid; gap: .55rem; border-top: 1px solid #ffffff45; padding-top: 1rem; }
+.totals { display: grid; gap: .55rem; border-top: 1px solid #ffffff45; padding-top: .55rem; }
 .totals b { font-size: 1.25rem; }
 .sync { margin-top: 1rem; }
 .sync span, .service-list small { display: block; font-size: .88rem; }
@@ -194,4 +192,12 @@ button { min-height: 44px; padding: .5rem .8rem; color: var(--ink); background: 
 .service-list small { margin-top: .25rem; color: var(--soft); }
 .status { background: var(--mint); border-radius: .6rem; padding: .35rem .55rem; font-size: .82rem; }
 .pending { background: var(--amber); }
+.daily-service { container-type: inline-size; }
+.daily-service header { margin-bottom: .5rem; }
+.service-card .next-time { font-size: 1.9rem; line-height: 1.1; margin: .2rem 0; }
+.service-list small { font-size: 1rem; font-weight: 600; }
+@container (min-width: 34rem) {
+  .service-card { display: grid; grid-template-columns: 1fr 1fr; }
+  .totals { grid-column: 2; grid-row: 1 / 4; border: none; padding: 0; }
+}
 </style>

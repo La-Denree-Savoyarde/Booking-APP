@@ -10,7 +10,7 @@ export type MenuItemInput = {
   customSection?: string
 }
 
-export type MenuItem = MenuItemInput & { id: string }
+export type MenuItem = MenuItemInput & { id: string; photo_url?: string }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -45,4 +45,9 @@ export function parseMenu(result: unknown): MenuItem[] {
 export async function listPublicMenu(signal?: AbortSignal) {
   const items = parseMenu(await request<unknown>('/menu', 'GET', undefined, true, signal))
   return items.filter(item => item.is_visible && !sectionRecordName(item)).map(readMenuSection)
+}
+
+export function publishedPhoto(item: MenuItem) {
+  const url = item.photo_url
+  return typeof url === 'string' && /^(https:\/\/|\/(?!\/))/.test(url) ? url : undefined
 }

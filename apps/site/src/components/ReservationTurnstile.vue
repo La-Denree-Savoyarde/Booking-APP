@@ -30,6 +30,7 @@ function loadWidget() {
 </script>
 
 <script setup lang="ts">
+import { phone } from '../contact'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { t } from '../publicLanguage'
 
@@ -90,6 +91,6 @@ defineExpose({ reset })
       ? t('La vérification de sécurité est indisponible.', 'The security check is unavailable.')
       : t('La vérification a échoué.', 'The security check failed.') }}
     <button v-if="sitekey" type="button" @click="reset">{{ t('Réessayer', 'Try again') }}</button>
-    <a href="tel:+33607691513">{{ t('Appeler le restaurant', 'Call the restaurant') }}</a>
+    <a :href="phone.href">{{ t('Appeler le restaurant', 'Call the restaurant') }}</a>
   </p>
 </template>
