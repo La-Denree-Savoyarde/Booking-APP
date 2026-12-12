@@ -4,7 +4,7 @@ import { allowMotion } from '../../../../packages/shared/transition'
 import { vFlyout } from '../../../../packages/shared/flyout'
 import { weekday } from '../../../../packages/shared/dates'
 import { useRoute } from 'vue-router'
-import { callOutline, bookOutline, calendarOutline, locationOutline, menuOutline, navigateOutline } from 'ionicons/icons'
+import { bookOutline, calendarOutline, locationOutline, menuOutline, navigateOutline } from 'ionicons/icons'
 import Icon from '../../../../packages/shared/Icon.vue'
 import Picture from '../components/Picture.vue'
 import pictures from '../pictures.json'
@@ -40,10 +40,6 @@ async function load() {
   loading.value = true
   try {
     if (route.meta.page === 'dishes') {
-      // Refresh booking availability independently so it never delays the menu.
-      void getSchedule(controller.signal).then(data => {
-        if (id === revision) { schedule.value = data; synced.home = Date.now() }
-      }).catch(() => { /* Keep the last published hours when offline. */ })
       const data = await listPublicMenu(controller.signal)
       if (id === revision) synced.dishes = Date.now()
       if (id === revision) items.value = data.filter(x => x.is_visible).sort((a,b) => (a.display_order ?? 0) - (b.display_order ?? 0))
@@ -176,7 +172,6 @@ onUnmounted(() => {
   window.removeEventListener('online', load)
 })
 const dates = computed(() => availability(schedule.value, now.value))
-const callInstead = computed(() => !!schedule.value && !dates.value.first && !failed.value)
 const dailyHours = computed(() => {
   if (!schedule.value) return ''
   const { opening, today, closed } = dates.value
@@ -360,8 +355,7 @@ watch(() => route.fullPath, async () => {
 <nav class="dock" :aria-label="t('Accès rapides','Quick links')">
   <RouterLink :view-transition="allowMotion()" :to="pathFor('dishes')"><Icon :icon="bookOutline" />{{ t('Carte','Menu') }}</RouterLink>
   <RouterLink :view-transition="allowMotion()" :to="{ path: pathFor('home'), hash: '#visit-title' }"><Icon :icon="locationOutline" />{{ t('Nous trouver','Find us') }}</RouterLink>
-  <a v-if="callInstead" class="cta" :href="phone.href"><Icon :icon="callOutline" />{{ t('Appeler', 'Call us') }}</a>
-  <RouterLink :view-transition="allowMotion()" v-else class="cta" :to="pathFor('booking')"><Icon :icon="calendarOutline" />{{ t('Réserver','Book') }}</RouterLink>
+  <RouterLink :view-transition="allowMotion()" class="cta" :to="pathFor('booking')"><Icon :icon="calendarOutline" />{{ t('Réserver','Book') }}</RouterLink>
 </nav>
 </div>
 </template>
