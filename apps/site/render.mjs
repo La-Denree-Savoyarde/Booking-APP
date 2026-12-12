@@ -11,7 +11,8 @@ import { listPublicMenu } from '../../packages/shared/menuApi'
 import { getSchedule } from '../../packages/shared/api'
 
 import { phone, visitingAddress } from './src/contact'
-export { phone, visitingAddress, origin, head, pages }
+export { phone, visitingAddress, origin, head, pages, brand }
+export { faq } from './src/seo'
 
 async function optional(label, read, fallback) {
   try {
@@ -39,13 +40,18 @@ export async function render(page, lang, data) {
   const other = english.value ? 'fr' : 'en'
   if (page === 'booking') {
     const { heading, intro, confirmation, conditions } = bookingCopy[lang]
-    return renderToString(h('main', { class: 'static-booking' }, [
-      h('a', { href: pages.home[lang][0] }, brand),
+    const content = h('main', [
       h('h1', heading), h('p', intro), h('p', confirmation), h('p', conditions),
       h('p', english.value ? 'Enable JavaScript to request a table online, or call the restaurant.' : 'Activez JavaScript pour réserver en ligne ou appelez le restaurant.'),
       h('a', { href: phone.href }, english.value ? phone.international : phone.national),
       h('p', [h('a', { href: pages.dishes[lang][0] }, english.value ? 'Menu' : 'La carte')]),
-      h('a', { href: pages.booking[other][0], hreflang: other }, other.toUpperCase()),
+    ])
+    return renderToString(h('div', { class: 'static-booking' }, [
+      h('header', [
+        h('a', { href: pages.home[lang][0] }, brand), ' ',
+        h('a', { href: pages.booking[other][0], hreflang: other }, other.toUpperCase()),
+      ]),
+      content,
       h('footer', [h(SiteLegalLinks)]),
     ]))
   }

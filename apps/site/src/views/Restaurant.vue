@@ -308,7 +308,7 @@ watch(() => route.fullPath, async () => {
       </template>
     </section>
   </section>
-  <section class="wrap faq">
+  <section id="faq" class="wrap faq">
     <h2>{{ t('Questions fréquentes', 'Frequently asked questions') }}</h2>
     <details v-for="[question, answer] in faq[english ? 'en' : 'fr']" :key="question">
       <summary>{{ question }}</summary><p>{{ answer }}</p>

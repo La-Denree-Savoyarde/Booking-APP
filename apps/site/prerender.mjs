@@ -7,7 +7,7 @@ await build({
     rollupOptions: { output: { entryFileNames: 'render.mjs' } } },
   ssr: { noExternal: ['ionicons'] },
 })
-const { phone, visitingAddress, pages, origin, head, render, snapshot } = await import('./node_modules/.prerender/render.mjs')
+const { phone, visitingAddress, pages, origin, head, render, snapshot, brand, faq } = await import('./node_modules/.prerender/render.mjs')
 const template = await readFile('dist/index.html', 'utf8')
 const data = await snapshot()
 const urls = []
@@ -32,6 +32,14 @@ for (const page of Object.keys(pages)) {
     const content = await render(page, lang, data)
     assert(content.includes('<h1') && content.includes('La Denrée Savoyarde'))
     await save(path, lang, head(page,lang), content, page)
+    if (page === 'home') {
+      const overview = [
+        '# ' + brand, pages.home[lang][2], visitingAddress, phone.international,
+        ...faq[lang].map(([question, answer]) => '## ' + question + '\n\n' + answer),
+        ...Object.values(pages).map(entry => '- [' + entry[lang][1] + '](' + origin + entry[lang][0] + ')'),
+      ]
+      await writeFile('dist' + path + 'index.md', overview.join('\n\n') + '\n')
+    }
     urls.push(origin + path)
   }
 }
@@ -39,6 +47,13 @@ await save('/cancel/', 'fr', head('cancel','fr'), '<main class="static-booking">
 await writeFile('dist/sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
   urls.map(url => '  <url><loc>' + url + '</loc></url>').join('\n') + '\n</urlset>\n')
 console.log('Prerendered', urls.length, 'public pages')
+await writeFile('dist/AGENTS.md', [
+  '# ' + brand,
+  'Use /index.md for French or /en/index.md for English. See /llms.txt for the public pages.',
+  'Check the live menu and opening hours before quoting prices or service times.',
+  'Direct visitors to /reserver/ or /en/book/ for booking requests. Only the restaurant can confirm a table.',
+  'Keep personal booking details and cancellation links private.',
+].join('\n') + '\n')
 await writeFile('dist/llms.txt', [
   '# La Denrée Savoyarde',
   '',

@@ -29,7 +29,7 @@ main:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .site-header.on-photo { position: absolute; inset: 0 0 auto; color: #fffaf2; }
 .brand { display: inline-flex; align-items: center; gap: .55rem; color: inherit; font: bold clamp(.95rem, 3.7vw, 1.5rem) Georgia, serif; }
 .header-actions { display: flex; align-items: center; gap: min(2vw,.55rem); }
-.header-actions > a { background: none; padding: .55rem 0; font-size: .9rem; white-space: nowrap; }
+.header-actions > a { font-size: .9rem; white-space: nowrap; }
 .site-menu summary { display: grid; place-items: center; min-width: 44px; min-height: 44px; font-size: 1.65rem; list-style: none; }
 .site-menu summary::-webkit-details-marker { display: none; }
 .site-menu div { position: absolute; right: var(--side); display: grid; gap: .8rem; padding: 1rem; background: var(--cream); box-shadow: 0 8px 28px #24160d33; border-radius: .5rem; }
@@ -175,7 +175,6 @@ h2 { font-size: clamp(2.1rem, 7vw, 4.4rem); margin: 0 0 .8rem; line-height: 1.05
 .venue-village img { display: block; width: 100%; max-height: 26rem; object-fit: cover; border-radius: .85rem; margin-top: 1rem; }
 @media (min-width: 760px) {
   .site-header.on-photo { color: #392217; }
-  .site-header.on-photo .header-actions { color: white; }
   .hero { display: grid; align-items: center; min-height: clamp(34rem, 57vw, 46rem); padding-top: 13rem; padding-bottom: 2rem; }
   .hero-photo { inset: 0 0 0 auto; width: 70%; height: 100%; }
   .hero-photo::after {
@@ -212,10 +211,21 @@ h2 { font-size: clamp(2.1rem, 7vw, 4.4rem); margin: 0 0 .8rem; line-height: 1.05
   .menu-links { scroll-target-group: auto; }
   .menu-links a:target-current { text-decoration: underline; text-underline-offset: .35rem; }
 }
-.site-header.on-photo .header-actions { text-shadow: 0 1px 5px #120a06; }
-.site-menu div { text-shadow: none; }
+.site-header.on-photo .header-actions {
+  color: white;
+  background: #392217;
+  border-radius: 2rem;
+  padding-inline: .25rem;
+}
+.header-actions > a {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.header-actions > a:focus-visible, .site-menu summary:focus-visible { outline-offset: -4px; }
 .site-menu div a { display: flex; align-items: center; min-height: 44px; }
-.site-header.on-photo .header-actions { color: #fff; }
 .daily-hours { margin-bottom: 0; }
 @media (max-width: 759px) {
   .discover { padding-top: 1.5rem; }

@@ -41,11 +41,20 @@ for (const { path, lang, fr, en, alternate } of variants) {
   assert(body.includes('href="' + pairs[4][lang === 'fr' ? 0 : 1] + '"'), 'Missing privacy link on ' + path)
   assert(!body.includes('<iframe'), 'Map loaded before consent on ' + path)
   assert.equal(html.match(/<h1[ >]/g)?.length, 1)
+  assert.equal(body.match(/<main\b/g)?.length, 1, path)
+  assert.doesNotMatch(body, /<main\b[^>]*>(?:(?!<\/main>)[\s\S])*<(header|footer)\b/, path)
   assert.match(html, /name="description"/)
   assert(!html.includes('noindex'))
   const schema = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1])
   assert.equal(schema['@graph'][0]['@type'], 'Restaurant')
   assert.equal(schema['@graph'][1].url, origin + path)
+  if (path === '/' || path === '/en/') {
+    const questions = schema['@graph'].find(node => node['@type'] === 'FAQPage')
+    assert.equal(questions.mainEntity.length, 3)
+    for (const question of questions.mainEntity) assert(body.includes(question.name))
+    assert(schema['@graph'].some(node => node['@type'] === 'Organization' && node.email))
+    assert.match(await read(path.slice(1) + 'index.md'), /La Denrée Savoyarde/)
+  }
   if (httpOrigin) {
     const title = head.match(/<title>([^<]+)<\/title>/)?.[1]
     assert(title, 'Missing title on ' + path)

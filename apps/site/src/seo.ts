@@ -65,7 +65,23 @@ export function head(page: Page | 'cancel', lang: Lang) {
     servesCuisine: ['Savoyarde', 'Française'], hasMenu: origin + pages.dishes[lang][0],
     acceptsReservations: origin + pages.booking[lang][0],
   }
-  const graph = [restaurant, { '@type': 'WebPage', url, name: title, description, inLanguage: lang, about: { '@id': restaurant['@id'] } }]
+  const publisher = {
+    '@type': 'Organization', '@id': origin + '/#publisher', name: 'La Perche',
+    url: origin + pages.legal[lang][0], email, telephone: phone.e164, logo: restaurant.logo,
+    contactPoint: { '@type': 'ContactPoint', contactType: 'reservations', telephone: phone.e164, email },
+  }
+  const webPage = {
+    '@type': 'WebPage', '@id': url,
+    url, name: title, description, inLanguage: lang,
+    about: { '@id': restaurant['@id'] }, publisher: { '@id': publisher['@id'] },
+  }
+  const questions = {
+    '@type': 'FAQPage', '@id': url + '#faq', isPartOf: { '@id': url },
+    mainEntity: faq[lang].map(([question, answer]) => ({
+      '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer },
+    })),
+  }
+  const graph = [restaurant, webPage, publisher, ...(page === 'home' ? [questions] : [])]
   return `<title>${title}</title>
 <meta name="description" content="${description}">
 <meta name="robots" content="index,follow,max-image-preview:large">

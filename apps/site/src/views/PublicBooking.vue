@@ -184,8 +184,9 @@ async function submit() {
 }
 </script>
 <template>
-<div class="paper"><main class="public-booking">
+<div class="paper"><div class="public-booking">
 <header><RouterLink :to="pathFor('home')">La Denrée Savoyarde</RouterLink><LanguageButton /></header>
+<main>
 <h1 v-if="!receipt">{{ cancellation ? t('Annuler ma réservation','Cancel my booking') : bookingText.heading }}</h1>
 <template v-if="!cancellation && !receipt && step === 1 && !scheduleFailed && (!schedule || dates.first)">
   <p>{{ bookingText.intro }}</p>
@@ -289,8 +290,9 @@ async function submit() {
 {{ busy ? t('Envoi…','Sending…') : cancellation ? t('Confirmer l’annulation','Confirm cancellation') : step === 4 ? t('Envoyer ma demande','Send booking request') : t('Continuer','Continue') }}</button>
 <button v-if="step > 1 && !cancellation" type="button" class="back" :disabled="busy" @click="editStep(step - 1)">{{ t('Retour','Back') }}</button>
 </form>
+</main>
 <footer><SiteLegalLinks /></footer>
-</main></div>
+</div></div>
 </template>
 <style scoped>
 .paper{--background:#faf2e4;--color:#35261e}.public-booking{max-width:32rem;margin:auto;padding:1.4rem 1rem 4rem}header{display:flex;align-items:center;justify-content:space-between}header a{text-decoration:none;font:bold 1.3rem Georgia;color:inherit}h1{font:2.8rem Georgia;color:#98262b}form{display:grid;gap:1rem}fieldset{display:grid;gap:1rem;padding:1rem;border:1px solid #bea995}input:not([type=radio],[type=checkbox]){display:block;margin-top:.4rem;padding:.75rem;width:100%;box-sizing:border-box;border:1px solid #8c7969;border-radius:.5rem;background:white;color:#35261e;font:inherit}button{padding:.85rem 1.2rem;border-radius:.45rem;background:#98262b;color:white;font-weight:650}button:disabled{opacity:.55}.back{background:transparent;color:#98262b}

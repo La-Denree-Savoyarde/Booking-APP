@@ -57,6 +57,14 @@ const fixture = async (page, options = {}) => {
   return state
 }
 async function checkAxe(page) {
+  if (await page.locator('.site-header').count()) {
+    const audit = await new AxeBuilder({ page }).withRules([
+      'landmark-banner-is-top-level', 'landmark-contentinfo-is-top-level',
+      'landmark-main-is-top-level', 'landmark-no-duplicate-main', 'landmark-unique',
+      'role-img-alt', 'label-content-name-mismatch', 'color-contrast',
+    ]).analyze()
+    expect.soft(audit.violations.map(rule => [rule.id, rule.nodes.map(node => node.target)])).toEqual([])
+  }
   const results = await new AxeBuilder({ page }).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze()
   const violations = results.violations.filter(v => ['serious','critical'].includes(v.impact))
   expect.soft(violations.map(v => [v.id, v.nodes.slice(0,3).map(n => n.target)])).toEqual([])
