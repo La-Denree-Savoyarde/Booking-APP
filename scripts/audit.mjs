@@ -57,7 +57,9 @@ try {
   const panel = await start('pwa', 5494)
   for (const width of [390,1440]) await measure('site', site, '/', width)
   await measure('pwa', panel, '/', 390)
-  chrome = await launch({chromePath:chromium.executablePath(), chromeFlags:['--headless','--disable-gpu','--no-first-run']})
+  // Use the runner's system Chrome with its OS sandbox profile on GitHub Actions.
+  const chromePath = process.env.GITHUB_ACTIONS ? undefined : chromium.executablePath()
+  chrome = await launch({chromePath, chromeFlags:['--headless','--disable-gpu','--no-first-run']})
   for (const [label, url] of [['home',site+'/'],['menu',site+'/plats/'],['panel',panel+'/']]) {
     const samples = []
     for (let run = 1; run <= 3; run++) {
