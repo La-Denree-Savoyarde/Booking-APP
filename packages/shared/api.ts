@@ -15,6 +15,10 @@ export class ApiError extends Error {
   }
 }
 
+export class NetworkError extends Error {
+  constructor() { super('L’API est inaccessible. Vérifiez la connexion puis réessayez.') }
+}
+
 const baseUrl = (import.meta.env.VITE_BOOKING_API_BASE_URL?.trim()
   || import.meta.env.VITE_MENU_API_BASE_URL?.trim() || '/api/v1').replace(/\/+$/, '')
 
@@ -33,7 +37,7 @@ export async function request<T>(path: string, method = 'GET', body?: unknown, i
       credentials: isPublic ? 'omit' : 'include',
     })
   } catch {
-    throw new Error('L’API est inaccessible. Vérifiez la connexion puis réessayez.')
+    throw new NetworkError()
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null)

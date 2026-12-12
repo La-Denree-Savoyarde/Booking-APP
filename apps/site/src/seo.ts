@@ -2,6 +2,8 @@ export const origin = 'https://ladenreesavoyarde.fr'
 export const brand = 'La Denrée Savoyarde'
 export const address = '36 rue de l’Église'
 export const coordinates = { latitude: 46.37015, longitude: 6.327449 }
+export const directions = 'https://www.google.com/maps/dir/?api=1&destination=' +
+  encodeURIComponent([coordinates.latitude, coordinates.longitude].join(','))
 export const pages = {
   home: {
     fr: ['/', 'Bar à fondue et restaurant savoyard à Yvoire', 'On se retrouve autour d’un caquelon à La Denrée Savoyarde, à Yvoire. Fondues suisses et savoyardes de février à octobre et pendant les vacances de Noël.'],

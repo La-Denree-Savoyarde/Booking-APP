@@ -2,6 +2,7 @@
 import { computed, onDeactivated, onActivated, ref, watch } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
 import ManualReservationForm from '../components/ManualReservationForm.vue'
+import DailyService from '../components/DailyService.vue'
 import { bookingError, reservationsApi, type Booking } from '../reservations'
 import type { PublicSchedule } from '../bookingApi'
 import { scheduleForDate, type ScheduleDraft } from '../schedule'
@@ -17,6 +18,8 @@ const reservations = ref<Booking[]>([])
 const failure = ref('')
 const loading = ref(false)
 const revision = ref(0)
+const serviceMode = ref(false)
+const visible = ref(true)
 const monthly = ref(false)
 const meals = ['Journée', '12:00', '13:30'] as const
 const mealFilter = ref<(typeof meals)[number]>('Journée')
@@ -86,9 +89,11 @@ function chooseDate() {
   dateDialog.value?.close()
 }
 
-watch([() => monthly.value ? firstOfMonth.value : week.value[0], monthly, revision], async (_, __, cleanup) => {
+watch([() => monthly.value ? firstOfMonth.value : week.value[0], monthly, revision, serviceMode, visible], async (_, __, cleanup) => {
+  if (serviceMode.value || !visible.value) return
   let active = true
-  cleanup(() => { active = false })
+  const controller = new AbortController()
+  cleanup(() => { active = false; controller.abort() })
   const dates = [...(monthly.value ? month.value : week.value)].sort((a,b) => Number(b === day.value) - Number(a === day.value))
   loading.value = true
   failure.value = ''
@@ -97,7 +102,7 @@ watch([() => monthly.value ? firstOfMonth.value : week.value[0], monthly, revisi
     while (active && dates.length && !failure.value) {
       const date = dates.shift()!
       try {
-        const result = await reservationsApi.list(date)
+        const result = await reservationsApi.list(date, controller.signal)
         if (active) reservations.value.push(...(result.bookings ?? []))
       } catch (cause) { if (active) failure.value = bookingError(cause) }
     }
@@ -105,9 +110,8 @@ watch([() => monthly.value ? firstOfMonth.value : week.value[0], monthly, revisi
   await Promise.all(Array.from({ length: 4 }, loadDays))
   if (active) loading.value = false
 }, { immediate: true })
-let inactive = false
-onDeactivated(() => { inactive = true })
-onActivated(() => { if (inactive) revision.value++; inactive = false })
+onDeactivated(() => { visible.value = false; serviceMode.value = false })
+onActivated(() => { visible.value = true })
 
 function addReservation() {
   reservationForm.value?.open(day.value, mealFilter.value === '13:30' ? '13:30' : '12:00')
@@ -124,7 +128,8 @@ onDeactivated(() => dateDialog.value?.close())
 </script>
 
 <template>
-  <section class="booking-view" aria-label="Calendrier des réservations">
+  <DailyService v-if="serviceMode" :read-only="readOnly" @close="serviceMode = false" />
+  <section v-else class="booking-view" aria-label="Calendrier des réservations">
     <header class="bar title">
       <div>
         <h1>Réservations</h1>
@@ -132,6 +137,7 @@ onDeactivated(() => dateDialog.value?.close())
       </div>
       <button v-if="!readOnly" type="button" class="primary" @click="addReservation"><AppIcon name="plus" /> Ajouter</button>
     </header>
+    <button type="button" class="service-entry" @click="serviceMode = true">Mode service <span aria-hidden="true">→</span></button>
     <p v-if="failure" role="alert">Calendrier incomplet. {{ failure }}</p>
     <div :class="{ 'month-panel': monthly }">
       <div class="bar calendar-bar">
@@ -227,6 +233,7 @@ onDeactivated(() => dateDialog.value?.close())
 <style scoped>
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .title { margin-bottom: 14px; }
+.service-entry { width: 100%; justify-content: space-between; margin-bottom: 14px; background: var(--mint); }
 small { display: block; color: var(--soft); font-size: 13px; font-weight: 400; }
 h3 { font: 650 14px system-ui, sans-serif; margin: 18px 0 8px; }
 button, input {

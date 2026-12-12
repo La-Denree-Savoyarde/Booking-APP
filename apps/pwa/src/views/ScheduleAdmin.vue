@@ -33,6 +33,12 @@ const empty=()=>({from:'',to:''})
 const weekly=computed(()=>mode.value==='weekly')
 const season=computed(()=>mode.value==='season')
 const targets=computed(()=>week.filter(d=>(weekly.value && d===day.value)||selected.value.includes(d)))
+const weeklyChanges = computed(() => {
+  const next = open.value ? [...slots.value].sort((a, b) => a.from.localeCompare(b.from)) : []
+  return targets.value.map(day => ({
+    day, before: text(forDay(baseline, day)), after: text(next),
+  })).filter(change => change.before !== change.after)
+})
 const title=computed(()=>weekly.value?'Le '+names[day.value].toLowerCase():season.value?'Horaires temporaires':'Fermeture exceptionnelle')
 const invalid=computed(()=>{
   if(!weekly.value && (!start.value || !end.value || end.value<start.value)) return 'Choisissez une fin égale ou postérieure au début.'
@@ -77,7 +83,7 @@ async function run(action:()=>Promise<string>){
   finally{busy.value=false}
 }
 function save(){
-  if(!props.admin||invalid.value||!schedule.value)return
+  if(!props.admin||invalid.value||!schedule.value||(weekly.value && !weeklyChanges.value.length))return
   const intervals=open.value?slots.value.map(s=>({...s})):[]
   void run(async()=>{
     if(weekly.value){
@@ -85,10 +91,11 @@ function save(){
       const latest=await bookingApi.schedule()
       schedule.value=latest
       if(!baseline)throw new Error('Rechargez les horaires avant de publier.')
-      const next=mergeWeek(baseline,latest,targets.value,intervals)
+      const changedDays = weeklyChanges.value.map(change => change.day)
+      const next=mergeWeek(baseline,latest,changedDays,intervals)
       const result=await bookingApi.saveHours(next)
       schedule.value={...latest,weekly_hours:result.slots}
-      return 'Horaires publiés pour '+targets.value.map(d=>names[d].toLowerCase()).join(', ')+'.'
+      return 'Horaires publiés pour '+changedDays.map(d=>names[d].toLowerCase()).join(', ')+'.'
     }
     if(season.value){
       const draft:ScheduleDraft={id:draftId.value??Date.now(),name:reason.value.trim()||'Horaires temporaires',startsOn:start.value,endsOn:end.value,weekdays:[...targets.value],status:open.value?'open':'closed',intervals,evening:intervals.some(s=>s.to>'19:00')}
@@ -187,15 +194,20 @@ function removeDraft(){
           <details v-if="weekly" :key="day"><summary>Appliquer aussi à d’autres jours</summary>
             <label v-for="d in week.filter(n=>n!==day)" :key="d" class="check"><input v-model="selected" type="checkbox" :value="d">{{ names[d] }}</label>
           </details>
-          <div class="note"><b>{{ targets.map(d=>names[d]).join(', ') }}</b> · {{ weekly?'chaque semaine':'simulation' }}
+          <div v-if="season" class="note"><b>{{ targets.map(d=>names[d]).join(', ') }}</b> · simulation
             <div class="times">{{ open?text(slots):'Fermé' }}</div>
-            <small v-if="weekly && targets.length>1">Les horaires de ces jours seront remplacés.</small>
           </div>
         </template>
         <p v-if="warning" class="warning">{{ warning }} Vous pouvez continuer.</p>
         <p v-if="invalid" role="status">{{ invalid }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
-        <button class="primary wide" :disabled="!!invalid">{{ busy?'Enregistrement…':weekly?'Publier ces horaires':season?'Garder la simulation':'Publier la fermeture' }}</button>
+        <div v-if="weekly && !invalid" class="note">
+          <strong>{{ weeklyChanges.length ? 'Changements à publier' : 'Aucun horaire modifié' }}</strong>
+          <p v-for="change in weeklyChanges" :key="change.day">
+            <b>{{ names[change.day] }}</b> · {{ change.before }} → {{ change.after }}
+          </p>
+        </div>
+        <button class="primary wide" :disabled="!!invalid || (weekly && !weeklyChanges.length)">{{ busy?'Enregistrement…':weekly?'Publier ces horaires':season?'Garder la simulation':'Publier la fermeture' }}</button>
         <button v-if="season && draftId" type="button" class="danger wide" @click="removeDraft">Supprimer la simulation</button>
       </fieldset>
     </form>

@@ -29,6 +29,13 @@ const authBusy = ref(true)
 const authError = ref('')
 const page = ref<HTMLElement>()
 const account = ref<HTMLDetailsElement>()
+const showInstallHelp = ref(false)
+const standalone = window.matchMedia('(display-mode: standalone)')
+const installed = ref(standalone.matches || !!(navigator as Navigator & { standalone?: boolean }).standalone)
+const appleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+const android = /Android/i.test(navigator.userAgent)
+function updateInstallState() { installed.value = standalone.matches }
 const navigation = computed<(keyof typeof icons)[]>(() =>
   session.value?.role === 'admin' ? ['calendar', 'menu', 'schedule'] : ['calendar', 'schedule'],
 )
@@ -45,6 +52,7 @@ watch([ready, view, () => route.name], () => {
   document.title = views[view.value] + ' · La Denrée Savoyarde'
 }, { flush: 'post' })
 watch(view, () => {
+  showInstallHelp.value = false
   if (account.value) account.value.open = false
   void page.value?.closest<HTMLElement & { scrollToTop: () => Promise<void> }>('ion-content')?.scrollToTop()
   const heading = page.value?.querySelector('h1')
@@ -164,6 +172,7 @@ async function recheckSession() {
 
 watch(() => route.name, recheckSession)
 onMounted(async () => {
+  standalone.addEventListener('change', updateInstallState)
   window.addEventListener('booking-session-expired', expireSession)
   document.addEventListener('visibilitychange', recheckSession)
   try {
@@ -176,6 +185,7 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  standalone.removeEventListener('change', updateInstallState)
   window.removeEventListener('booking-session-expired', expireSession)
   document.removeEventListener('visibilitychange', recheckSession)
 })
@@ -194,6 +204,12 @@ onUnmounted(() => {
               <div class="account-menu">
                 <strong>{{ session.role === 'admin' ? 'Administrateur' : 'Employé' }}</strong>
                 <small>{{ session.user_id }}</small>
+                <button v-if="!installed" type="button" :aria-expanded="showInstallHelp" @click="showInstallHelp = !showInstallHelp">Installer l’app</button>
+                <p v-if="showInstallHelp && !installed" class="install-help">
+                  {{ appleMobile ? 'Dans Safari, ouvrez Partager, puis Sur l’écran d’accueil et Ajouter.' :
+                    android ? 'Dans Chrome, ouvrez le menu ⋮, puis Ajouter à l’écran d’accueil ou Installer l’application.' :
+                    'Dans Chrome ou Edge, utilisez l’icône d’installation dans la barre d’adresse, si elle est proposée.' }}
+                </p>
                 <button type="button" :disabled="authBusy" @click="logout">Se déconnecter</button>
               </div>
             </details>
@@ -327,6 +343,7 @@ ion-content { --background: #eaf0ea; --color: #173831; }
   box-shadow: 0 8px 20px #172f2529;
 }
 .account-menu button { min-height: 44px; padding-inline: 10px; border: 1px solid var(--line); border-radius: 12px; color: inherit; background: var(--bg); cursor: pointer; }
+.install-help { margin: 0; line-height: 1.5; }
 @media (min-width: 460px) {
   .service-shell { width: min(100% - 32px, 680px); min-height: calc(100% - 32px); margin-block: 16px; border: 1px solid var(--line); border-radius: 25px; }
   .service-header { border-radius: 24px 24px 0 0; }

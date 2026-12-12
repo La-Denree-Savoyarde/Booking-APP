@@ -42,7 +42,8 @@ defineExpose({ open })
       <strong>{{ statusLabels[current.status] }} · {{ current.source === 'website' ? 'Site' : 'Téléphone' }}</strong>
       <p>{{ current.booking_date }} à {{ current.service_time }} · {{ current.party_size }} pers.</p>
       <p>{{ current.table_label || 'Sans table' }}</p>
-      <p>{{ current.customer_phone }} {{ current.customer_email }}</p>
+      <p v-if="current.customer_phone"><a :href="'tel:' + current.customer_phone">Appeler · {{ current.customer_phone }}</a></p>
+      <p>{{ current.customer_email }}</p>
       <p>{{ current.notes }}</p>
       <template v-if="!readOnly && current.status !== 'cancelled'">
         <button v-if="current.status === 'pending'" class="wide primary" :disabled="busy" @click="save()">Confirmer</button>
@@ -90,6 +91,7 @@ input, select { display: block; width: 100%; margin-top: 4px; font-size: 16px; f
 .wide { width: 100%; margin-top: 8px; font-weight: 550; }
 .primary { background: var(--pine); color: white; border-color: transparent; }
 .danger { color: #a13628; }
+dialog a { display: inline-flex; align-items: center; min-height: 44px; color: var(--pine); }
 .profile div { display: grid; gap: 2px; margin-block: 10px; }
 .profile dt { color: var(--soft); font-size: 13px; }
 .profile dd { margin: 0; }

@@ -6,7 +6,8 @@ import { ApiError, getSchedule, type PublicSchedule } from '../../../../packages
 import LanguageButton from '../components/LanguageButton.vue'
 import SiteLegalLinks from '../components/SiteLegalLinks.vue'
 import { english, t, pathFor } from '../publicLanguage'
-import { bookingCopy } from '../seo'
+import { address, bookingCopy, directions } from '../seo'
+import { calendarFile, type BookingReceipt } from '../bookingCalendar'
 import { services } from '../reservations'
 import ReservationTurnstile from '../components/ReservationTurnstile.vue'
 import { monthStart, restaurantToday, shiftDay, shiftMonth, weekday } from '../../../../packages/shared/dates'
@@ -21,6 +22,31 @@ const token = ref('')
 const busy = ref(false)
 const error = ref('')
 const success = ref('')
+const receipt = ref<BookingReceipt>()
+const receiptHeading = ref<HTMLElement>()
+const location = address + ', 74140 Yvoire, France'
+const nativeShare = ref(typeof navigator !== 'undefined' && typeof navigator.share === 'function')
+const copyState = ref<'idle' | 'copied' | 'manual'>('idle')
+const shareText = computed(() => receipt.value?.confirmed ? [
+  'La Denrée Savoyarde', dateLabel(receipt.value.date) + ' · ' + timeLabel(receipt.value.time) + ' (Yvoire)',
+  location, directions,
+].join('\n') : '')
+async function shareDetails() {
+  if (!shareText.value) return
+  if (nativeShare.value) {
+    try { await navigator.share({ text: shareText.value }); return }
+    catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return
+      nativeShare.value = false
+    }
+  }
+  try { await navigator.clipboard.writeText(shareText.value); copyState.value = 'copied' }
+  catch { copyState.value = 'manual' }
+}
+const calendarHref = computed(() => receipt.value?.confirmed
+  ? 'data:text/calendar;charset=utf-8,' + encodeURIComponent(calendarFile(receipt.value, location))
+  : undefined)
+watch(receipt, () => receiptHeading.value?.focus(), { flush: 'post' })
 const step = ref(1)
 const schedule = ref<PublicSchedule>()
 const scheduleFailed = ref(false)
@@ -74,6 +100,15 @@ function dateLabel(date: string, options: Intl.DateTimeFormatOptions = { dateSty
 function moveMonth(offset: number) {
   calendarMonth.value = shiftMonth(calendarMonth.value, offset)
 }
+function editStep(value: number) {
+  if (busy.value) return
+  token.value = ''
+  error.value = ''
+  step.value = value
+}
+function guestLabel(count: number) {
+  return count + ' ' + (count === 1 ? t('personne', 'guest') : t('personnes', 'guests'))
+}
 function selectDate(date: string) {
   draft.value.booking_date = date
   error.value = ''
@@ -86,7 +121,7 @@ function advance() {
   void submit()
 }
 async function submit() {
-  if (busy.value || success.value) return
+  if (busy.value || success.value || receipt.value) return
   const cancel = cancellation.value
   if (!cancel && (!token.value || draft.value.customer_name.length < 2)) return
   if (!cancel && !servicesFor(draft.value.booking_date).some(time => time === draft.value.service_time)) {
@@ -101,14 +136,23 @@ async function submit() {
       await reservationsApi.cancel(cancel)
       success.value = t('Votre réservation a été annulée.', 'Your booking has been cancelled.')
     } else {
-      const result = await reservationsApi.reserve(draft.value, token.value)
-      success.value = result.status === 'confirmed' ? t('Votre réservation est confirmée.', 'Your booking is confirmed.') :
-        t('Votre demande a été reçue. Le restaurant doit encore la confirmer.', 'Request received. The restaurant will review your booking.')
+      const submitted = { ...draft.value }
+      const result = await reservationsApi.reserve(submitted, token.value)
+      receipt.value = { id: result.id, confirmed: result.status === 'confirmed',
+        date: submitted.booking_date, time: submitted.service_time, guests: submitted.party_size }
       draft.value = newBooking(restaurantToday())
     }
   } catch (cause) {
+    const unavailable = !cancel && cause instanceof ApiError &&
+      (cause.status === 409 || /closed|past|fully booked/i.test(cause.detail))
     error.value = bookingError(cause)
-    if (!cancel && cause instanceof ApiError && (cause.status === 409 || /closed|past|fully booked/i.test(cause.detail))) {
+    if (english.value) {
+      if (cause instanceof ApiError && /captcha/.test(cause.detail)) error.value = 'The security check failed. Please try again.'
+      else if (unavailable) {
+        error.value = 'This sitting is unavailable. Please choose another date or time.'
+      } else error.value = 'Your request could not be processed. Please try again.'
+    }
+    if (unavailable) {
       step.value = 2
       token.value = ''
       void fetchHours()
@@ -120,17 +164,45 @@ async function submit() {
 <template>
 <IonApp><IonPage><IonContent class="paper"><main class="public-booking">
 <header><RouterLink :to="pathFor('home')">La Denrée Savoyarde</RouterLink><LanguageButton /></header>
-<h1>{{ cancellation ? t('Annuler ma réservation','Cancel my booking') : bookingText.heading }}</h1>
-<template v-if="!cancellation && !success && step === 1">
+<h1 v-if="!receipt">{{ cancellation ? t('Annuler ma réservation','Cancel my booking') : bookingText.heading }}</h1>
+<template v-if="!cancellation && !receipt && step === 1">
   <p>{{ bookingText.intro }}</p>
   <p>{{ bookingText.confirmation }}</p>
   <p>{{ bookingText.conditions }}</p>
 </template>
-<p v-if="success" role="status">{{ success }}</p>
+<section v-if="receipt" class="receipt">
+  <p class="receipt-brand">La Denrée Savoyarde · Yvoire</p>
+  <h1 ref="receiptHeading" tabindex="-1">{{ receipt.confirmed ? t('Table confirmée','Table confirmed') : t('Demande reçue','Request received') }}</h1>
+  <p>{{ receipt.confirmed ? t('Nous vous attendons au restaurant.', 'We look forward to seeing you.') :
+    t('Le restaurant doit encore confirmer votre table.', 'The restaurant still needs to confirm your table.') }}</p>
+  <div class="receipt-details">
+    <strong>{{ dateLabel(receipt.date) }}</strong>
+    <span>{{ timeLabel(receipt.time) }} · {{ guestLabel(receipt.guests) }}</span>
+    <address>{{ location }}</address>
+  </div>
+  <div class="receipt-actions">
+    <a v-if="calendarHref" :href="calendarHref" download="la-denree-savoyarde.ics">{{ t('Ajouter à mon calendrier', 'Add to my calendar') }}</a>
+    <a :href="directions" target="_blank" rel="noopener noreferrer">{{ t('Itinéraire', 'Get directions') }}</a>
+    <button v-if="receipt.confirmed" type="button" @click="shareDetails">{{ nativeShare ? t('Partager les détails','Share details') : t('Copier les détails','Copy details') }}</button>
+  </div>
+  <div v-if="receipt.confirmed">
+    <p v-if="copyState === 'copied'" role="status">{{ t('Détails copiés.', 'Details copied.') }}</p>
+    <label v-if="copyState === 'manual'">{{ t('Sélectionnez le texte à copier','Select the text to copy') }}
+      <textarea readonly rows="5" :value="shareText" @focus="($event.target as HTMLTextAreaElement).select()"></textarea>
+    </label>
+  </div>
+</section>
+<p v-else-if="success" role="status">{{ success }}</p>
 <form v-else @submit.prevent="advance">
 <p v-if="cancellation">{{ t('Confirmez-vous l’annulation de votre réservation ?', 'Cancel this booking?') }}</p>
 <template v-else>
 <p aria-live="polite">{{ t('Étape','Step') }} {{ step }} / 4</p>
+<div class="progress-track" aria-hidden="true"><i v-for="n in 4" :key="n" :class="{ filled: n <= step }"></i></div>
+<div v-if="step > 1" class="booking-summary" role="group" :aria-label="t('Modifier mes choix', 'Edit my choices')">
+  <button type="button" :disabled="busy" @click="editStep(1)">{{ guestLabel(draft.party_size) }}</button>
+  <button v-if="step > 2" type="button" :disabled="busy" @click="editStep(2)">{{ dateLabel(draft.booking_date, { weekday: 'short', day: 'numeric', month: 'short' }) }}</button>
+  <button v-if="step > 3" type="button" :disabled="busy" @click="editStep(3)">{{ timeLabel(draft.service_time) }}</button>
+</div>
 <h2 ref="stepTitle" tabindex="-1">{{ titles[step - 1] }}</h2>
 <div v-if="step === 1" class="guest-count">
   <button type="button" :disabled="draft.party_size <= 1" :aria-label="t('Retirer une personne','Remove one guest')" @click="draft.party_size--">−</button>
@@ -158,7 +230,6 @@ async function submit() {
   <a href="tel:+33607691513">+33 6 07 69 15 13</a>.
 </p>
 </template></template>
-<p v-if="step === 3">{{ dateLabel(draft.booking_date) }}</p>
 <template v-if="step === 3">
   <fieldset v-for="group in mealGroups" :key="group.label" class="meal-group">
     <legend>{{ group.label }}</legend>
@@ -170,7 +241,6 @@ async function submit() {
   </fieldset>
 </template>
 <template v-if="step === 4">
-<p>{{ draft.party_size }} {{ t('personnes','guests') }} · {{ new Intl.DateTimeFormat(t('fr','en'),{dateStyle:'long'}).format(new Date(draft.booking_date+'T12:00:00')) }} · {{ draft.service_time }}</p>
 <label>{{ t('Nom','Name') }}<input v-model.trim="draft.customer_name" autocomplete="name" minlength="2" maxlength="120" required /></label>
 <label>E-mail<input v-model.trim="draft.customer_email" type="email" autocomplete="email" required /></label>
 <label>{{ t('Téléphone (facultatif)','Phone (optional)') }}<input v-model.trim="draft.customer_phone" type="tel" autocomplete="tel" maxlength="30" /></label>
@@ -184,7 +254,7 @@ async function submit() {
 <p v-if="error" role="alert">{{ error }}</p>
 <button v-if="cancellation || step !== 2" :disabled="busy || (!cancellation && ((step === 3 && !times.length) || (step === 4 && !token)))">
 {{ busy ? t('Envoi…','Sending…') : cancellation ? t('Confirmer l’annulation','Confirm cancellation') : step === 4 ? t('Envoyer ma demande','Send booking request') : t('Continuer','Continue') }}</button>
-<button v-if="step > 1 && !cancellation" type="button" class="back" :disabled="busy" @click="step--; token=''; error=''">{{ t('Retour','Back') }}</button>
+<button v-if="step > 1 && !cancellation" type="button" class="back" :disabled="busy" @click="editStep(step - 1)">{{ t('Retour','Back') }}</button>
 </form>
 <footer><SiteLegalLinks /></footer>
 </main></IonContent></IonPage></IonApp>
@@ -215,4 +285,24 @@ h2 { margin: 0; font: 1.9rem Georgia; }
 .calendar-grid button:disabled { color: #67584e; background: transparent; opacity: .65; }
 .calendar-grid button[aria-pressed=true] { outline: 2px solid #98262b; outline-offset: 2px; }
 [role=alert] { color: #98262b; }
+.progress-track { display: flex; gap: .35rem; }
+.progress-track i { flex: 1; height: .25rem; border-radius: 1rem; background: #ddcbb5; }
+.progress-track .filled { background: #912521; }
+.booking-summary { display: flex; gap: .4rem; flex-wrap: wrap; }
+.booking-summary button { min-height: 44px; background: #fffaf1; color: #79231e; border: 1px solid #c5ab92; padding: .5rem .85rem; }
+.receipt { margin-block: 2rem; padding: clamp(1.4rem, 5vw, 2.5rem); background: #fffaf1; border: 1px solid #d7c4aa; border-top: 5px solid #912521; }
+.receipt h1 { margin: 1rem 0; font-style: italic; line-height: 1; }
+.receipt-brand { letter-spacing: .08em; font-size: .8rem; text-transform: uppercase; }
+.receipt-details { display: grid; gap: .6rem; border-block: 1px dashed #b7a18c; padding: 1.2rem 0; margin: 1.5rem 0 .8rem; }
+.receipt-details strong { font: 1.45rem Georgia, serif; }
+.receipt-details address { font-style: normal; }
+.receipt-actions { display: flex; flex-wrap: wrap; column-gap: 1.25rem; }
+.receipt-actions :is(a, button) {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0;
+  border: 0; border-radius: 0; background: transparent; color: #912521;
+  font: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer;
+}
+@media (max-width: 32rem) {
+  .receipt-actions { flex-direction: column; align-items: flex-start; }
+}
 </style>

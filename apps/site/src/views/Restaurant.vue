@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { inject, computed, nextTick, ref, watch } from 'vue'
+import { inject, computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { restaurantToday, shiftDay, weekday } from '../../../../packages/shared/dates'
 import { useRoute } from 'vue-router'
 import { bookOutline, calendarOutline, locationOutline, menuOutline, navigateOutline } from 'ionicons/icons'
 import homeReference from '../assets/home-reference.jpg'
@@ -15,7 +16,7 @@ import { listPublicMenu, type MenuItem } from '../../../../packages/shared/menuA
 import { categories, categoryOf, type Category } from '../../../../packages/shared/menuOrder'
 import LanguageButton from '../components/LanguageButton.vue'
 import SiteLegalLinks from '../components/SiteLegalLinks.vue'
-import { address as restaurantAddress, coordinates, faq } from '../seo'
+import { address as restaurantAddress, coordinates, directions, faq } from '../seo'
 import { t, english, pathFor } from '../publicLanguage'
 const route = useRoute()
 const snapshot = inject<{ items: MenuItem[], schedule?: PublicSchedule } | null>('snapshot', null)
@@ -68,8 +69,29 @@ function focusAndScroll(id: string) {
   target?.focus({ preventScroll: true })
   target?.scrollIntoView({ block: 'start' })
 }
+const menuNav = ref<HTMLElement>()
+const activeGroup = ref('')
+function updateActiveGroup() {
+  if (!menuNav.value || !groups.value.length) return
+  const nav = menuNav.value.getBoundingClientRect()
+  const firstHeading = document.getElementById(groups.value[0].id)
+  const margin = firstHeading ? parseFloat(getComputedStyle(firstHeading).scrollMarginTop) : 0
+  const edge = nav.top + Math.max(nav.height, margin) + 1
+  let current = groups.value[0]
+  for (const group of groups.value) {
+    const heading = document.getElementById(group.id)
+    if (!heading || heading.getBoundingClientRect().top > edge) break
+    current = group
+  }
+  activeGroup.value = current.id
+}
+watch(groups, () => { activeGroup.value = groups.value[0]?.id ?? '' }, { immediate: true })
+watch(activeGroup, id => {
+  const nav = menuNav.value
+  const button = nav?.querySelector<HTMLButtonElement>(`[aria-controls="${id}"]`)
+  if (nav && button) nav.scrollLeft = button.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2
+}, { flush: 'post' })
 const pin = [coordinates.latitude, coordinates.longitude].join(',')
-const directions = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(pin)
 const mapKey = import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY?.trim()
 const mapURL = mapKey
   ? 'https://www.google.com/maps/embed/v1/place?' + new URLSearchParams({ key: mapKey, q: pin })
@@ -84,6 +106,12 @@ async function chooseMap(choice: typeof mapChoice.value) {
 watch(() => route.meta.page, () => { mapChoice.value = 'ask' })
 const villagePhoto = import.meta.glob('../assets/yvoire.{jpg,jpeg,webp,png}', { eager: true, import: 'default', query: '?url' })
 const villagePhotoUrl = Object.values(villagePhoto)[0] as string | undefined
+const dishAssets = import.meta.glob<string>('../assets/dishes/*.{jpg,jpeg,webp,avif}', {
+  eager: true, import: 'default', query: '?url',
+})
+const dishPhotos = new Map(Object.entries(dishAssets).map(([path, url]) => [
+  path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.')), url,
+]))
 const week = computed(() => [1, 2, 3, 4, 5, 6, 0].map(index => {
   const label = new Intl.DateTimeFormat(t('fr', 'en'), { weekday: 'long', timeZone: 'UTC' })
     .format(new Date(Date.UTC(2024, 0, 7 + index)))
@@ -100,6 +128,39 @@ const week = computed(() => [1, 2, 3, 4, 5, 6, 0].map(index => {
   }
   return { label, intervals }
 }))
+const today = ref('')
+let clock: number
+function updateDay() { today.value = restaurantToday() }
+onMounted(() => {
+  updateDay()
+  clock = window.setInterval(updateDay, 60000)
+  document.addEventListener('visibilitychange', updateDay)
+})
+onUnmounted(() => {
+  window.clearInterval(clock)
+  document.removeEventListener('visibilitychange', updateDay)
+})
+const dailyHours = computed(() => {
+  if (!today.value || loading.value || failed.value || !schedule.value) return ''
+  if (!week.value.some(day => day.intervals.length)) return t('Horaires à venir', 'Opening hours coming soon')
+  let date = today.value
+  const closures = schedule.value.upcoming_closures ?? []
+  while (true) {
+    const closure = closures.find(c => c.start_date <= date && date <= c.end_date)
+    if (closure) { date = shiftDay(closure.end_date, 1); continue }
+    const intervals = week.value[weekday(date)].intervals
+    if (intervals.length) {
+      const hour = (s: string) => english.value ? s : s.replace(/:00$/, ' h').replace(':', ' h ')
+      if (date === today.value) return t('Aujourd’hui', 'Today') + ' · ' +
+        intervals.map(slot => hour(slot.start) + ' – ' + hour(slot.end)).join(' · ')
+      const opening = new Intl.DateTimeFormat(t('fr', 'en'), { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' })
+        .format(new Date(date + 'T12:00:00Z'))
+      return t('Fermé aujourd’hui · Prochaine ouverture ', 'Closed today · Next opening ') +
+        opening + t(' à ', ' at ') + hour(intervals[0].start)
+    }
+    date = shiftDay(date, 1)
+  }
+})
 function formatDate(date: string) {
   return new Intl.DateTimeFormat(t('fr', 'en'), { dateStyle: 'medium', timeZone: 'UTC' })
     .format(new Date(date + 'T00:00:00Z'))
@@ -111,7 +172,7 @@ watch(() => route.fullPath, async () => {
 }, { immediate: true, flush: 'post' })
 </script>
 <template>
-<IonApp><IonPage><IonContent :key="String(route.meta.page)" class="paper">
+<IonApp><IonPage><IonContent :key="String(route.meta.page)" class="paper" :scroll-events="route.meta.page === 'dishes'" @ionScroll="updateActiveGroup">
 <a class="skip-link" href="#restaurant-content" @click.prevent="focusAndScroll('restaurant-content')">{{ t('Aller au contenu', 'Skip to content') }}</a>
 <header class="site-header" :class="{ 'on-photo': route.meta.page === 'home' }">
   <RouterLink class="brand" :to="pathFor('home')" :aria-label="t('La Denrée Savoyarde, accueil', 'La Denrée Savoyarde, home')">
@@ -137,6 +198,7 @@ watch(() => route.fullPath, async () => {
       <p class="eyebrow">Yvoire · Haute-Savoie</p>
       <h1><span>{{ t('Tous', 'All for') }}</span> <span>{{ t('fondus !', 'fondue!') }}</span></h1>
       <p class="hero-subtitle">{{ t('Fondues, spécialités savoyardes et bons moments à Yvoire.', 'Fondues, Savoyard specialities and good times in Yvoire.') }}</p>
+      <p v-if="dailyHours" class="daily-hours">{{ dailyHours }}</p>
       <div class="actions">
         <RouterLink class="cta" :to="pathFor('booking')"><IonIcon :icon="calendarOutline" />{{ t('Réserver une table','Book a table') }}</RouterLink>
         <RouterLink :to="pathFor('dishes')">{{ t('Voir la carte','View the menu') }} →</RouterLink>
@@ -228,21 +290,26 @@ watch(() => route.fullPath, async () => {
     </details>
   </section>
 </template>
-<template v-else><h1>{{ t('La carte','Our menu') }}</h1>
+<template v-else><div class="menu-heading">
+  <div><h1>{{ t('La carte','Our menu') }}</h1>
+  <RouterLink class="cta" :to="pathFor('booking')">{{ t('Réserver une table','Book a table') }}</RouterLink></div>
+  <div class="crop menu-photo" aria-hidden="true"><img :src="heroReference" alt="" fetchpriority="high" /></div>
+</div>
 <p>{{ t('Une question sur les allergènes ? Appelez-nous au', 'Questions about allergens? Call us at') }} <a href="tel:+33607691513">+33 6 07 69 15 13</a>.</p>
-<p>{{ t('Vous êtes plutôt fondue classique ou du genre à regarder d’abord les suggestions ? Commencez par', 'Do you go for a classic fondue or look at the specials first? Start with the') }} <strong>{{ t('les fondues', 'Fondues') }}</strong>{{ t(', puis faites un tour du côté des', ', then take a look at the') }} <strong>{{ t('Spécialités franco-suisses', 'French and Swiss specialities') }}</strong>. {{ t('Et si vous avez encore un peu de place, les desserts sont tout en bas.', 'And if you’ve still got room, the desserts are right at the bottom.') }}</p>
 <p v-if="loading" role="status">{{ t('Chargement…','Loading…') }}</p>
 <p v-else-if="failed" role="alert">{{ t('Chargement impossible.','Unable to load.') }} <button @click="load">{{ t('Réessayer','Retry') }}</button></p>
 <template v-else><p v-if="!groups.length">{{ t('Pour connaître la carte du jour, appelez le','For the current menu, call') }} <a href="tel:+33607691513">{{ t('06 07 69 15 13','+33 6 07 69 15 13') }}</a>.</p>
-<div v-if="!snapshot && groups.length > 1" class="menu-links" role="group" :aria-label="t('Rubriques de la carte','Menu sections')">
-  <button v-for="group in groups" :key="group.id" type="button" @click="focusAndScroll(group.id)">{{ group.name }}</button>
+<div v-if="!snapshot && groups.length > 1" ref="menuNav" class="menu-links" role="group" :aria-label="t('Rubriques de la carte','Menu sections')">
+  <button v-for="group in groups" :key="group.id" type="button" :aria-controls="group.id"
+    :aria-current="group.id === activeGroup ? 'location' : undefined" @click="focusAndScroll(group.id)">{{ group.name }}</button>
 </div>
-<section v-for="group in groups" :key="group.id">
+<section v-for="group in groups" :key="group.id" class="menu-section">
   <h2 :id="group.id" tabindex="-1">{{ group.name }}</h2>
   <article v-for="item in group.dishes" :key="item.id">
     <strong>{{ item.title }}</strong>
     <span>{{ new Intl.NumberFormat(t('fr-FR','en-IE'),{style:'currency',currency:'EUR'}).format(item.price_cents/100) }}</span>
     <p v-if="item.description">{{ item.description }}</p>
+    <img v-if="dishPhotos.has(item.id)" :src="dishPhotos.get(item.id)" alt="" loading="lazy" class="dish-photo" />
   </article>
 </section></template>
 </template></main>

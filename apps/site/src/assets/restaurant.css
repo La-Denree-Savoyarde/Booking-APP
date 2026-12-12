@@ -41,6 +41,7 @@ main:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .logo { position: relative; display: block; overflow: hidden; width: 2.75rem; aspect-ratio: 1; border-radius: 50%; flex: none; }
 .logo img { position: absolute; inset: 50% auto auto 50%; width: 122%; max-width: none; height: auto; transform: translate(-50%, -50.5%); }
 .site-header .logo { width: clamp(8.5rem, 25vw, 12rem); }
+.site-header:not(.on-photo) .logo { width: clamp(3.5rem, 12vw, 5rem); }
 .hero {
   position: relative;
   isolation: isolate;
@@ -74,6 +75,7 @@ h1 { font-size: clamp(2.7rem, 9vw, 6rem); line-height: .98; letter-spacing: -.04
 .hero h1 span { display: block; }
 .hero-subtitle { font-size: clamp(1rem, 3vw, 1.35rem); margin-bottom: 1.6rem; }
 .hero a:not(.cta) { color: inherit; }
+.daily-hours { font-weight: 650; line-height: 1.45; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.15rem; font-size: .88rem; }
 .cta { display: inline-flex; align-items: center; gap: .55rem; justify-content: center; padding: .85rem 1rem; border-radius: 2rem; color: white; background: var(--red); white-space: nowrap; }
 .cta ion-icon { font-size: 1.2rem; }
@@ -101,8 +103,26 @@ h2 { font-size: clamp(2.1rem, 7vw, 4.4rem); margin: 0 0 .8rem; line-height: 1.05
 .dock a { display: grid; gap: .15rem; justify-items: center; padding: .55rem .7rem; font-size: .78rem; }
 .dock a:not(.cta) { color: inherit; }
 .dock ion-icon { font-size: 1.3rem; }
-.menu-links { display: flex; flex-wrap: wrap; gap: .55rem; margin: 1.5rem 0; }
-.menu-links button { background: none; border: 1px solid #ba8e7a; border-radius: 2rem; min-height: 44px; padding: .5rem .85rem; }
+.menu-heading {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center; gap: 1rem; padding: clamp(1rem, 4vw, 3rem) 0;
+  border-block: 1px solid #cdb7a1;
+}
+.menu-heading h1 { color: var(--red); font-style: italic; margin: 0 0 1.25rem; }
+.menu-heading .cta { white-space: normal; }
+.menu-photo { aspect-ratio: 1.35; border-radius: 48% 48% .4rem .4rem; --crop-width: 245cqw; --crop-height: 0px; --x: -72%; --y: -13.5%; }
+.menu-links {
+  position: sticky; top: 0; z-index: 1; display: flex; overflow-x: auto; gap: 1rem;
+  background: var(--cream); border-block: 1px solid #cdb7a1; scrollbar-width: thin;
+}
+.menu-links button { flex: none; background: none; border-bottom: 3px solid transparent; min-height: 48px; padding: .5rem .2rem; }
+.menu-links button[aria-current] { color: var(--red); border-color: currentColor; font-weight: 700; }
+.menu-links button:focus-visible { outline-offset: -4px; }
+.menu-section h2 { color: var(--red); font-style: italic; scroll-margin-top: 4.5rem; }
+.menu-section strong { font: 600 clamp(1.15rem, 3vw, 1.5rem)/1.25 Georgia, serif; }
+.menu-section article span { font-variant-numeric: tabular-nums; align-self: baseline; }
+.menu-section article p { max-width: 54ch; line-height: 1.55; }
+.dish-photo { grid-column: 1 / -1; width: min(100%, 32rem); aspect-ratio: 3 / 2; object-fit: cover; border-radius: .5rem; }
 .shell section { margin-block: 2.2rem; }
 .shell article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem 1rem; border-bottom: 1px solid #d9cbb8; padding-block: 1rem; }
 .shell article p { grid-column: 1 / -1; margin: 0; }

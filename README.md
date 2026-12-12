@@ -35,6 +35,10 @@ Le bouton **Aperçu public** lit la route publique `GET /menu` sans cookie. Tant
 
 Les photos sont des aperçus en mémoire. Elles ne sont jamais envoyées à l’API et disparaissent au rechargement ou à la déconnexion.
 
+Pour illustrer un plat sur la carte publique, placer sa photo dans `apps/site/src/assets/dishes/` avec l’identifiant du plat comme nom de fichier (JPEG, WebP ou AVIF), puis recompiler le site. La carte affiche la photo uniquement avec le plat publié.
+
+Depuis **Réservations**, **Mode service** affiche les réservations actives du jour à Yvoire. Il actualise la journée chaque minute et au retour au premier plan. En cas de perte de connexion, la dernière liste consultée reste visible en mémoire avec son heure de lecture. Sur les appareils compatibles, le personnel peut garder l’écran allumé pendant le service.
+
 ### Rubriques de la carte
 
 Le panneau interprète le champ entier `display_order` selon les plages inclusives suivantes. Le serveur continue à trier par ordre croissant puis par date de création.
