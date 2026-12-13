@@ -15,7 +15,7 @@ if (location.hash.startsWith('#/')) {
 const restaurant = () => import('./views/Restaurant.vue')
 const booking = () => import('./views/PublicBooking.vue')
 const siteInformation = () => import('./views/SiteInformation.vue')
-const publicViews = { home: restaurant, dishes: restaurant, booking, legal: siteInformation, privacy: siteInformation }
+const publicViews = { home: restaurant, dishes: restaurant, faq: restaurant, booking, legal: siteInformation, privacy: siteInformation }
 const router = createRouter({
   scrollBehavior(to, from, saved) {
     if (saved) return saved

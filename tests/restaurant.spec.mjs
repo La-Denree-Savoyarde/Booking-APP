@@ -69,6 +69,26 @@ async function checkAxe(page) {
   const violations = results.violations.filter(v => ['serious','critical'].includes(v.impact))
   expect.soft(violations.map(v => [v.id, v.nodes.slice(0,3).map(n => n.target)])).toEqual([])
 }
+test('home links to booking and the bilingual FAQ', async ({ page }) => {
+  await fixture(page)
+  await page.goto(built)
+  const booking = page.locator('.hero .cta')
+  await expect(booking).toBeInViewport()
+  await booking.click()
+  await expect(page).toHaveURL(built + '/reserver/')
+  await page.goBack()
+  await page.locator('.faq-more').click()
+  await expect(page).toHaveURL(built + '/faq/')
+  const first = page.locator('.faq-page details').first()
+  await first.locator('summary').press('Enter')
+  await expect(first.locator('p')).toBeVisible()
+  await page.locator('.header-actions [hreflang]').click()
+  await expect(page).toHaveURL(built + '/en/faq/')
+  await expect(page.locator('h1')).toHaveText('Frequently asked questions')
+  await page.locator('.faq-page .cta').click()
+  await expect(page).toHaveURL(built + '/en/book/')
+})
+
 test('season, technical failure, language and advance booking', async ({ page }) => {
   const state = await fixture(page)
   const hours = state.hours
@@ -76,10 +96,12 @@ test('season, technical failure, language and advance booking', async ({ page })
   await page.goto(site)
   await expect(page.locator('.daily-hours')).toContainText('fêtes')
   await expect(page.locator('.dock .cta')).toHaveText('Réserver')
+  await expect(page.locator('.hero .cta')).toHaveAttribute('href','/reserver/')
   await expect(page.locator('.dock .cta')).toHaveAttribute('href','/reserver/')
   await page.locator('.header-actions [hreflang]').click()
   await expect(page.locator('.daily-hours')).toContainText('holidays')
   await expect(page.locator('.dock .cta')).toHaveAttribute('href','/en/book/')
+  await expect(page.locator('.hero .cta')).toHaveAttribute('href','/en/book/')
   await page.clock.setFixedTime(new Date('2027-01-20T09:00:00Z'))
   await page.reload()
   await expect(page.locator('.daily-hours')).toContainText('February')
@@ -206,7 +228,7 @@ test('responsive layouts and axe', async ({page}) => {
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', msg => { if (/hydration/i.test(msg.text())) errors.push(msg.text()) })
   await fixture(page)
-  for (const [url, target] of [[built,'[data-v-app] .daily-hours'],[built+'/plats/','[data-v-app] .menu-section'],[built+'/reserver/','.guest-count'],[panel,'.service-entry']]) {
+  for (const [url, target] of [[built,'[data-v-app] .daily-hours'],[built+'/faq/','.faq-page details'],[built+'/en/faq/','.faq-page details'],[built+'/plats/','[data-v-app] .menu-section'],[built+'/reserver/','.guest-count'],[panel,'.service-entry']]) {
     await page.goto(url)
     await page.locator(target).first().waitFor()
     for (const [width,height] of [[320,568],[360,800],[390,844],[393,852],[412,915],[440,956],[844,390],[768,1024],[1024,768],[1366,768],[1440,900],[1920,1080]]) {

@@ -29,6 +29,7 @@ jobs:
 
       - name: Build the public site and staff PWA
         env:
+          VITE_INTERVAL_SERVICES: ${{ vars.VITE_INTERVAL_SERVICES }}
           VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY || secrets.VITE_TURNSTILE_SITE_KEY }}
           VITE_GOOGLE_MAPS_EMBED_KEY: ${{ vars.VITE_GOOGLE_MAPS_EMBED_KEY || secrets.VITE_GOOGLE_MAPS_EMBED_KEY }}
         run: |

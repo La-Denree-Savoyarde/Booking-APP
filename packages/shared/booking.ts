@@ -1,6 +1,17 @@
-import { ApiError } from './api'
+import { ApiError, type PublicSchedule } from './api'
 
-export const services = ['12:00', '13:30'] as const
+export const intervalServices = import.meta.env.VITE_INTERVAL_SERVICES === 'true'
+  || (import.meta.env.DEV && import.meta.env.MODE === 'local-preview')
+export const services = intervalServices ? ['12:00', '13:30', '19:00'] : ['12:00', '13:30']
+
+export function servicesForDate(schedule: PublicSchedule | undefined, date: string) {
+  if (!date || schedule?.upcoming_closures?.some(c => c.start_date <= date && date <= c.end_date)) return []
+  const day = new Date(date + 'T12:00:00Z').getUTCDay()
+  return services.filter(start => schedule?.weekly_hours?.some(slot =>
+    slot.day_of_week === day && (intervalServices
+      ? slot.open_time <= start && start < slot.close_time
+      : slot.open_time === start)))
+}
 export type Status = 'pending' | 'confirmed' | 'cancelled'
 export function newBooking(date: string) {
   return { booking_date: date, service_time: '12:00', customer_name: '', customer_email: '',

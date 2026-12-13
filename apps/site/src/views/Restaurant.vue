@@ -16,7 +16,7 @@ import { listPublicMenu, publishedPhoto, type MenuItem } from '../../../../packa
 import { categories, categoryOf, type Category } from '../../../../packages/shared/menuOrder'
 import LanguageButton from '../components/LanguageButton.vue'
 import SiteLegalLinks from '../components/SiteLegalLinks.vue'
-import { faq } from '../seo'
+import { faq, faqSections } from '../seo'
 import { t, english, pathFor } from '../publicLanguage'
 const route = useRoute()
 const snapshot = inject<Snapshot | null>('snapshot', null)
@@ -207,6 +207,7 @@ watch(() => route.fullPath, async () => {
       <summary :aria-label="t('Ouvrir le menu','Open navigation')"><Icon :icon="menuOutline" /></summary>
       <div>
         <RouterLink :view-transition="allowMotion()" :to="pathFor('dishes')">{{ t('La carte','Menu') }}</RouterLink>
+        <RouterLink :view-transition="allowMotion()" :to="pathFor('faq')">{{ t('Questions fréquentes','FAQ') }}</RouterLink>
         <RouterLink :view-transition="allowMotion()" :to="{ path: pathFor('home'), hash: '#visit-title' }">{{ t('Nous trouver','Find us') }}</RouterLink>
         <RouterLink :view-transition="allowMotion()" :to="pathFor('booking')">{{ t('Réserver une table','Book a table') }}</RouterLink>
       </div>
@@ -221,6 +222,11 @@ watch(() => route.fullPath, async () => {
       <p class="eyebrow">Yvoire · Haute-Savoie</p>
       <h1><span>{{ t('Tous', 'All for') }}</span> <span>{{ t('fondus !', 'fondue!') }}</span></h1>
       <p class="hero-subtitle">{{ t('Fondues, spécialités savoyardes et bons moments à Yvoire.', 'Fondues, Savoyard specialities and good times in Yvoire.') }}</p>
+      <div class="actions">
+        <RouterLink :view-transition="allowMotion()" class="cta" :to="pathFor('booking')">
+          <Icon :icon="calendarOutline" />{{ t('Réserver une table','Book a table') }}
+        </RouterLink>
+      </div>
       <p v-if="dailyHours" class="daily-hours">{{ dailyHours }}</p>
       <p v-if="failed" role="alert">{{ t('Actualisation des horaires impossible.', 'Unable to refresh opening hours.') }} {{ freshness }}</p>
     </div>
@@ -308,8 +314,25 @@ watch(() => route.fullPath, async () => {
     <details v-for="[question, answer] in faq[english ? 'en' : 'fr']" :key="question">
       <summary>{{ question }}</summary><p>{{ answer }}</p>
     </details>
+    <RouterLink class="faq-more" :to="pathFor('faq')">{{ t('Voir toutes les questions', 'See all questions') }} →</RouterLink>
   </section>
 </template>
+<div v-else-if="route.meta.page === 'faq'" id="faq" class="faq faq-page">
+  <p class="eyebrow">La Denrée Savoyarde · Yvoire</p>
+  <h1>{{ t('Questions fréquentes', 'Frequently asked questions') }}</h1>
+  <section v-for="group in faqSections[english ? 'en' : 'fr']" :key="group.title">
+    <h2>{{ group.title }}</h2>
+    <details v-for="[question, answer, ferryLink] in group.items" :key="question">
+      <summary>{{ question }}</summary>
+      <p>{{ answer }}</p>
+      <a v-if="ferryLink" class="faq-more" href="https://www.cgn.ch/fr/horaires-billets">{{ ferryLink }}</a>
+    </details>
+  </section>
+  <div class="actions">
+    <RouterLink class="cta" :to="pathFor('booking')">{{ t('Réserver une table', 'Book a table') }}</RouterLink>
+    <a :href="phone.href">{{ english ? phone.international : phone.national }}</a>
+  </div>
+</div>
 <template v-else><div class="menu-heading">
   <div><h1>{{ t('La carte','Our menu') }}</h1>
   </div>
@@ -349,6 +372,7 @@ watch(() => route.fullPath, async () => {
 <footer class="wrap footer">
   <RouterLink :view-transition="allowMotion()" class="brand" :to="pathFor('home')"><span class="logo" aria-hidden="true"><Picture name="logo" sizes="200px" /></span>La Denrée Savoyarde</RouterLink>
   <RouterLink :view-transition="allowMotion()" :to="pathFor('dishes')">{{ t('La carte','Menu') }}</RouterLink>
+  <RouterLink :to="pathFor('faq')">{{ t('Questions fréquentes', 'FAQ') }}</RouterLink>
   <RouterLink :view-transition="allowMotion()" :to="{ path: pathFor('home'), hash: '#visit-title' }">{{ t('Nous trouver','Find us') }}</RouterLink>
   <SiteLegalLinks />
 </footer>

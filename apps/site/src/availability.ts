@@ -1,6 +1,6 @@
 import type { PublicSchedule } from '../../../packages/shared/api'
 import { restaurantToday, shiftDay } from '../../../packages/shared/dates'
-import { services } from '../../../packages/shared/booking'
+import { servicesForDate } from '../../../packages/shared/booking'
 import { t } from './publicLanguage'
 
 export function season(date: string) {
@@ -18,15 +18,12 @@ export function availability(schedule?: PublicSchedule, now = new Date()) {
   const slots = schedule?.weekly_hours ?? []
   const closures = schedule?.upcoming_closures ?? []
   const closure = (date: string) => closures.find(c => c.start_date <= date && date <= c.end_date)
-  const demo = import.meta.env.DEV && import.meta.env.MODE === 'local-preview'
-  const bookable = slots.filter(s => demo || services.some(start => start === s.open_time))
   function times(date: string) {
-    if (!date || date < today || closure(date)) return []
-    const day = new Date(date + 'T12:00:00Z').getUTCDay()
-    return [...new Set(bookable.filter(s => s.day_of_week === day && (date !== today || s.open_time > clock)).map(s => s.open_time))].sort()
+    if (date < today) return []
+    return servicesForDate(schedule, date).filter(start => date !== today || start > clock)
   }
   function next(booking: boolean) {
-    if (!(booking ? bookable : slots).length) return
+    if (!slots.length) return
     let date = today
     // Each closure can only be crossed once. One more week covers every weekday.
     for (let i = 0; i < 8 * (closures.length + 1); i++) {

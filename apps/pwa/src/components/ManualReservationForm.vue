@@ -3,8 +3,9 @@ import { ref, onDeactivated } from 'vue'
 import BookingFields from './BookingFields.vue'
 import { bookingError, newBooking, reservationsApi, type Booking, type Status } from '../reservations'
 import { statusLabels } from '../reservationDemo'
+import type { PublicSchedule } from '../bookingApi'
 
-const props = defineProps<{ readOnly: boolean }>()
+const props = defineProps<{ readOnly: boolean; schedule?: PublicSchedule }>()
 const emit = defineEmits<{ save: [Booking] }>()
 const dialog = ref<HTMLDialogElement>()
 const current = ref<Booking>()
@@ -51,8 +52,8 @@ defineExpose({ open })
       </template>
     </template>
     <form v-else-if="!readOnly" @submit.prevent="save()">
-      <BookingFields :draft="draft" />
-      <button class="wide primary" :disabled="busy || draft.customer_name.length < 2">Ajouter et confirmer</button>
+      <BookingFields :draft="draft" :schedule="schedule" />
+      <button class="wide primary" :disabled="busy || !draft.service_time || draft.customer_name.length < 2">Ajouter et confirmer</button>
     </form>
     <p v-if="error" role="alert">{{ error }}</p>
   </dialog>

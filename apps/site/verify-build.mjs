@@ -21,6 +21,7 @@ const sitemap = await read('sitemap.xml')
 const pairs = [
   ['/', '/en/'], ['/plats/', '/en/menu/'], ['/reserver/', '/en/book/'],
   ['/mentions-legales/', '/en/legal-notice/'], ['/confidentialite/', '/en/privacy/'],
+  ['/faq/', '/en/faq/'],
 ]
 const variants = pairs.flatMap(([fr, en]) => [
   { path: fr, lang: 'fr', fr, en, alternate: en },
@@ -49,11 +50,20 @@ for (const { path, lang, fr, en, alternate } of variants) {
   assert.equal(schema['@graph'][0]['@type'], 'Restaurant')
   assert.equal(schema['@graph'][1].url, origin + path)
   if (path === '/' || path === '/en/') {
+    const hero = body.split('class="hero-copy"')[1].split('</section>')[0]
+    assert(hero.includes('href="' + (lang === 'fr' ? '/reserver/' : '/en/book/') + '"'))
+    assert(body.includes('href="' + (lang === 'fr' ? '/faq/' : '/en/faq/') + '"'))
     const questions = schema['@graph'].find(node => node['@type'] === 'FAQPage')
     assert.equal(questions.mainEntity.length, 3)
     for (const question of questions.mainEntity) assert(body.includes(question.name))
     assert(schema['@graph'].some(node => node['@type'] === 'Organization' && node.email))
     assert.match(await read(path.slice(1) + 'index.md'), /La Denrée Savoyarde/)
+  }
+  if (path.endsWith('/faq/')) {
+    const questions = schema['@graph'].find(node => node['@type'] === 'FAQPage').mainEntity
+    const summaries = [...body.matchAll(/<details\b[^>]*>\s*<summary[^>]*>([^<]+)<\/summary>/g)]
+    assert.deepEqual(summaries.map(match => match[1]), questions.map(question => question.name))
+    for (const question of questions) assert(body.includes(question.acceptedAnswer.text))
   }
   if (httpOrigin) {
     const title = head.match(/<title>([^<]+)<\/title>/)?.[1]

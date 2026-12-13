@@ -15,7 +15,7 @@ function stamp(date: Date) {
 }
 
 export function calendarFile(receipt: BookingReceipt, location: string, created = new Date()) {
-  // Both lunch sittings occur after the Paris daylight-saving transition.
+  // All sittings occur after the Paris daylight-saving transition.
   const noon = new Date(receipt.date + 'T12:00:00Z')
   const offsetHours = Number(parisHour.format(noon)) - 12
   const start = Date.parse(receipt.date + 'T' + receipt.time.slice(0, 5) + ':00Z') - offsetHours * 3600000

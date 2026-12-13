@@ -64,6 +64,8 @@ Les congés sont publiés sur le site. Le calendrier accepte un glissement ou de
 
 Le formulaire public est accessible sur `/reserver/`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services proposés sont 12 h et 13 h 30.
 
+Une fois que l’API accepte les services compris dans les plages d’ouverture et le service de 19 h, définir la variable GitHub Actions `VITE_INTERVAL_SERVICES=true` puis recompiler les deux applications. Chaque service (12 h, 13 h 30, 19 h) doit commencer à partir de l’ouverture et strictement avant la fermeture. Par défaut, seuls les débuts de plage correspondant aux services de midi sont réservables.
+
 Appliquer la migration 00004 du back. Configurer `VITE_TURNSTILE_SITE_KEY` dans le site avant la compilation et `TURNSTILE_SECRET_KEY` uniquement côté serveur. Sans clé publique, le formulaire bloque l’envoi. Vérifier également la configuration des e-mails.
 
 Pour les liens d’annulation, régler `FRONTEND_BASE_URL` sur l’origine du site public et servir `/cancel/index.html` pour `/cancel/<token>`. Le client doit confirmer avant toute annulation.
@@ -104,12 +106,13 @@ Conserver les secrets GitHub `VPS_HOST` et `VPS_SSH_KEY`. Définir la clé publi
 
 ## Référencement et pré-rendu
 
-La compilation du site produit dix pages HTML, un plan de site XML, un manifeste et une page d’annulation non indexable. Les liens historiques en `/#/...` restent utilisables avec JavaScript. Le site sert les mêmes informations aux visiteurs et aux robots.
+La compilation du site produit douze pages HTML, un plan de site XML, un manifeste et une page d’annulation non indexable. Les liens historiques en `/#/...` restent utilisables avec JavaScript. Le site sert les mêmes informations aux visiteurs et aux robots.
 
 | Français | Anglais |
 | --- | --- |
 | `/` | `/en/` |
 | `/plats/` | `/en/menu/` |
+| `/faq/` | `/en/faq/` |
 | `/reserver/` | `/en/book/` |
 | `/mentions-legales/` | `/en/legal-notice/` |
 | `/confidentialite/` | `/en/privacy/` |

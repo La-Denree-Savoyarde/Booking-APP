@@ -3,6 +3,31 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 
+test('services compris dans les horaires, fermetures et heure de Paris', async t => {
+  const server = await createServer({
+    root: fileURLToPath(new URL('../../site/', import.meta.url)),
+    configFile: false, envFile: false, server: { middlewareMode: true, hmr: false, watch: null },
+    define: { 'import.meta.env.VITE_INTERVAL_SERVICES': JSON.stringify('true') },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  const { availability } = await server.ssrLoadModule('/src/availability.ts')
+  const date = '2026-12-19'
+  function times(intervals, hour = '09', closures = []) {
+    const weekly_hours = intervals.map(([open_time, close_time]) => ({ day_of_week: 6, open_time, close_time }))
+    const now = new Date(date + 'T' + hour + ':00:00Z')
+    return availability({ weekly_hours, upcoming_closures: closures }, now).times(date)
+  }
+  const allDay = [['11:00', '20:00']]
+  assert.deepEqual(times(allDay), ['12:00', '13:30', '19:00'])
+  assert.deepEqual(times([['18:00', '21:00']]), ['19:00'])
+  assert.deepEqual(times([['12:00', '13:30'], ['19:00', '20:00']]), ['12:00', '19:00'])
+  assert.deepEqual(times([['11:00', '19:00']]), ['12:00', '13:30'])
+  assert.deepEqual(times(allDay, '13'), ['19:00'])
+  assert.deepEqual(times(allDay, '18'), [])
+  assert.deepEqual(times(allDay, '09', [{ start_date: date, end_date: date }]), [])
+})
+
 test('contrat des réservations publiques et du personnel', async t => {
   const server = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)),

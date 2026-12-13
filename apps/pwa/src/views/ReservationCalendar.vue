@@ -5,7 +5,7 @@ import { calendarKeys } from '../../../../packages/shared/calendarKeys'
 import AppIcon from '../components/AppIcon.vue'
 import ManualReservationForm from '../components/ManualReservationForm.vue'
 import DailyService from '../components/DailyService.vue'
-import { bookingError, type Booking } from '../reservations'
+import { bookingError, services, type Booking } from '../reservations'
 import type { PublicSchedule } from '../bookingApi'
 import { scheduleForDate, type ScheduleDraft } from '../schedule'
 import {
@@ -27,7 +27,7 @@ const revision = ref(0)
 const serviceMode = ref(false)
 const visible = ref(true)
 const monthly = ref(false)
-const meals = ['Journée', '12:00', '13:30'] as const
+const meals = ['Journée', ...services]
 const mealFilter = ref<(typeof meals)[number]>('Journée')
 const pendingOnly = ref(false)
 const notice = ref('')
@@ -169,7 +169,7 @@ async function closeService() {
 }
 
 function addReservation() {
-  reservationForm.value?.open(day.value, mealFilter.value === '13:30' ? '13:30' : '12:00')
+  reservationForm.value?.open(day.value, mealFilter.value === 'Journée' ? '12:00' : mealFilter.value)
 }
 
 function saveReservation(booking: Booking) {
@@ -272,7 +272,7 @@ onDeactivated(() => dateDialog.value?.close())
     </section>
     <p v-if="sync && !loading && !failure && !groups.length">Aucune réservation pour cette sélection.</p>
 
-    <ManualReservationForm ref="reservationForm" :read-only="readOnly || !online" @save="saveReservation" />
+    <ManualReservationForm ref="reservationForm" :schedule="schedule" :read-only="readOnly || !online" @save="saveReservation" />
     <dialog ref="dateDialog" aria-labelledby="select-date-title">
       <header class="bar">
         <h2 id="select-date-title">{{ monthly ? 'Choisir le mois' : 'Choisir une date' }}</h2>
