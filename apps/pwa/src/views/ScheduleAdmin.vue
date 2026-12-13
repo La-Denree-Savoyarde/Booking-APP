@@ -7,7 +7,7 @@ import { hasOverlap, intervalsForDay as forDay, mergeWeek, overlappingClosures, 
 
 const offline = inject('offline', ref(false))
 const props = defineProps<{admin:boolean; scheduleError:string}>()
-defineEmits<{reload:[]}>()
+const emit = defineEmits<{reload:[]}>()
 const schedule = defineModel<PublicSchedule>('schedule')
 const drafts = defineModel<ScheduleDraft[]>('drafts',{required:true})
 const names=['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi']
@@ -106,7 +106,11 @@ function save(){
       const changedDays = weeklyChanges.value.map(change => change.day)
       const next=mergeWeek(baseline,latest,changedDays,intervals)
       const result=await bookingApi.saveHours(next)
-      schedule.value={...latest,weekly_hours:result.slots}
+      // Le PUT ne renvoie pas les services recalculés par le serveur.
+      const services = latest.services_by_day && { ...latest.services_by_day }
+      if (services) for (const day of changedDays) services[day] = []
+      schedule.value={...latest,weekly_hours:result.slots,services_by_day:services}
+      if (services) emit('reload')
       return 'Horaires publiés pour '+changedDays.map(d=>names[d].toLowerCase()).join(', ')+'.'
     }
     if(season.value){

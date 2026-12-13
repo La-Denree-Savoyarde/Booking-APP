@@ -64,7 +64,7 @@ Les congés sont publiés sur le site. Le calendrier accepte un glissement ou de
 
 Le formulaire public est accessible sur `/reserver/`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services proposés sont 12 h et 13 h 30.
 
-Une fois que l’API accepte les services compris dans les plages d’ouverture et le service de 19 h, définir la variable GitHub Actions `VITE_INTERVAL_SERVICES=true` puis recompiler les deux applications. Chaque service (12 h, 13 h 30, 19 h) doit commencer à partir de l’ouverture et strictement avant la fermeture. Par défaut, seuls les débuts de plage correspondant aux services de midi sont réservables.
+Le site et la PWA utilisent automatiquement services_by_day de /schedule/status (0 = dimanche, 6 = samedi). Une liste vide indique une journée sans service. Les fermetures exceptionnelles restent prioritaires. En absence de ce champ, le comportement historique reste actif et VITE_INTERVAL_SERVICES=true permet de tester les services calculés à partir des plages horaires.
 
 Appliquer la migration 00004 du back. Configurer `VITE_TURNSTILE_SITE_KEY` dans le site avant la compilation et `TURNSTILE_SECRET_KEY` uniquement côté serveur. Sans clé publique, le formulaire bloque l’envoi. Vérifier également la configuration des e-mails.
 

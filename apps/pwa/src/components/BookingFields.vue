@@ -4,7 +4,9 @@ import { services, servicesForDate, intervalServices, type newBooking } from '..
 import type { PublicSchedule } from '../bookingApi'
 import { restaurantToday } from '../reservationDemo'
 const props = defineProps<{ draft: ReturnType<typeof newBooking>; customer?: boolean; schedule?: PublicSchedule }>()
-const times = computed(() => intervalServices ? servicesForDate(props.schedule, props.draft.booking_date) : services)
+const times = computed(() => props.schedule?.services_by_day || intervalServices
+  ? servicesForDate(props.schedule, props.draft.booking_date)
+  : services)
 watch(times, options => {
   if (!options.includes(props.draft.service_time)) props.draft.service_time = options[0] ?? ''
 }, { immediate: true })

@@ -28,6 +28,25 @@ test('services compris dans les horaires, fermetures et heure de Paris', async t
   assert.deepEqual(times(allDay, '09', [{ start_date: date, end_date: date }]), [])
 })
 
+test('planning publié vide puis service du soir configuré par le serveur', async t => {
+  const server = await createServer({
+    root: fileURLToPath(new URL('../../site/', import.meta.url)),
+    configFile: false, envFile: false, server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  const { availability } = await server.ssrLoadModule('/src/availability.ts')
+  const schedule = { is_open: false, weekly_hours: [], upcoming_closures: [],
+    services_by_day: { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] } }
+  const now = new Date('2026-12-19T13:00:00Z')
+  assert.equal(availability(schedule, now).first, undefined)
+  schedule.weekly_hours.push({ day_of_week: 6, open_time: '10:00', close_time: '22:00' })
+  schedule.services_by_day[6] = ['12:00', '13:30', '19:30']
+  const published = availability(schedule, now)
+  assert.equal(published.first, '2026-12-19')
+  assert.deepEqual(published.times(published.first), ['19:30'])
+})
+
 test('contrat des réservations publiques et du personnel', async t => {
   const server = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)),
@@ -37,6 +56,15 @@ test('contrat des réservations publiques et du personnel', async t => {
   t.after(() => server.close())
   const { reservationsApi: api, newBooking } = await server.ssrLoadModule('/src/reservations.ts')
   const { reservationsApi: site } = await server.ssrLoadModule('/@fs/' + fileURLToPath(new URL('../../site/src/reservations.ts', import.meta.url)).replaceAll('\\', '/'))
+  const { servicesForDate } = await server.ssrLoadModule('/src/reservations.ts')
+  const legacy = { weekly_hours: [0, 2, 6].map(day_of_week => ({ day_of_week, open_time: '12:00', close_time: '18:00' })) }
+  const schedule = { ...legacy, services_by_day: { 0: ['13:30'], 2: [], 6: ['12:00', '19:00'] } }
+  assert.deepEqual(servicesForDate(legacy, '2026-12-19'), ['12:00'])
+  assert.deepEqual(servicesForDate(schedule, '2026-12-19'), ['12:00', '19:00'])
+  assert.deepEqual(servicesForDate(schedule, '2026-12-20'), ['13:30'])
+  assert.deepEqual(servicesForDate(schedule, '2026-12-22'), [])
+  schedule.upcoming_closures = [{ start_date: '2026-12-19', end_date: '2026-12-19' }]
+  assert.deepEqual(servicesForDate(schedule, '2026-12-19'), [])
   const draft = { ...newBooking('2030-01-02'), notes: 'Note pour le personnel' }
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {

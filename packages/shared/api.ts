@@ -1,7 +1,7 @@
 export type OpeningSlot = { day_of_week: number; open_time: string; close_time: string }
 export type ClosureInput = { start_date: string; end_date: string; reason: string }
 export type Closure = ClosureInput & { id: string }
-export type PublicSchedule = { is_open?: boolean; closure_reason?: string; weekly_hours: OpeningSlot[]; upcoming_closures: Closure[] }
+export type PublicSchedule = { services_by_day?: Record<string, string[]>; is_open?: boolean; closure_reason?: string; weekly_hours: OpeningSlot[]; upcoming_closures: Closure[] }
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly detail: string) {

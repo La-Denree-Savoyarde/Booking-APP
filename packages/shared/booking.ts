@@ -7,6 +7,7 @@ export const services = intervalServices ? ['12:00', '13:30', '19:00'] : ['12:00
 export function servicesForDate(schedule: PublicSchedule | undefined, date: string) {
   if (!date || schedule?.upcoming_closures?.some(c => c.start_date <= date && date <= c.end_date)) return []
   const day = new Date(date + 'T12:00:00Z').getUTCDay()
+  if (schedule?.services_by_day) return schedule.services_by_day[day] ?? []
   return services.filter(start => schedule?.weekly_hours?.some(slot =>
     slot.day_of_week === day && (intervalServices
       ? slot.open_time <= start && start < slot.close_time

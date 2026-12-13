@@ -5,7 +5,7 @@ import { calendarKeys } from '../../../../packages/shared/calendarKeys'
 import AppIcon from '../components/AppIcon.vue'
 import ManualReservationForm from '../components/ManualReservationForm.vue'
 import DailyService from '../components/DailyService.vue'
-import { bookingError, services, type Booking } from '../reservations'
+import { bookingError, services, servicesForDate, type Booking } from '../reservations'
 import type { PublicSchedule } from '../bookingApi'
 import { scheduleForDate, type ScheduleDraft } from '../schedule'
 import {
@@ -27,8 +27,7 @@ const revision = ref(0)
 const serviceMode = ref(false)
 const visible = ref(true)
 const monthly = ref(false)
-const meals = ['Journée', ...services]
-const mealFilter = ref<(typeof meals)[number]>('Journée')
+const mealFilter = ref('Journée')
 const pendingOnly = ref(false)
 const notice = ref('')
 const weekdays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
@@ -56,12 +55,21 @@ const rows = computed(() => reservations.value.map(booking => ({
   party: booking.party_size, name: booking.customer_name, table: booking.table_label || '',
   status: booking.status,
 })))
+const meals = computed(() => {
+  const published = props.schedule?.services_by_day ? servicesForDate(props.schedule, day.value) : services
+  // Keep existing reservations visible after a schedule change.
+  const booked = rows.value.filter(row => row.date === day.value).map(row => row.time)
+  return ['Journée', ...Array.from(new Set([...published, ...booked])).sort()]
+})
+watch(meals, options => {
+  if (!options.includes(mealFilter.value)) mealFilter.value = 'Journée'
+})
 const bookedDays = computed(() => new Set(rows.value.filter(isActive).map(reservation => reservation.date)))
 const dailyReservations = computed(() => rows.value.filter(reservation =>
   reservation.date === day.value && (mealFilter.value === 'Journée' || reservation.time === mealFilter.value),
 ))
 const counts = computed(() => reservationCounts(dailyReservations.value))
-const groups = computed(() => meals.slice(1).map(title => ({
+const groups = computed(() => meals.value.slice(1).map(title => ({
   title,
   reservations: dailyReservations.value
     .filter(reservation => reservation.time === title && (!pendingOnly.value || reservation.status === 'pending'))
