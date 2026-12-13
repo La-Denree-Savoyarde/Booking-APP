@@ -63,7 +63,12 @@ for (const { path, lang, fr, en, alternate } of variants) {
     const questions = schema['@graph'].find(node => node['@type'] === 'FAQPage').mainEntity
     const summaries = [...body.matchAll(/<details\b[^>]*>\s*<summary[^>]*>([^<]+)<\/summary>/g)]
     assert.deepEqual(summaries.map(match => match[1]), questions.map(question => question.name))
-    for (const question of questions) assert(body.includes(question.acceptedAnswer.text))
+    // Cloudflare masks public email addresses until its browser script runs.
+    const visibleBody = body.replace(/<a\b[^>]*data-cfemail="([\da-f]+)"[^>]*>[^<]*<\/a>/gi, (_, hex) => {
+      const [key, ...bytes] = Buffer.from(hex, 'hex')
+      return Buffer.from(bytes.map(byte => byte ^ key)).toString('utf8')
+    })
+    for (const question of questions) assert(visibleBody.includes(question.acceptedAnswer.text), question.name)
   }
   if (httpOrigin) {
     const title = head.match(/<title>([^<]+)<\/title>/)?.[1]
