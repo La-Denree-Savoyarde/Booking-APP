@@ -41,7 +41,7 @@ const activate = registerSW({
 async function applyUpdate() {
   if (authBusy.value || updating.value || offline.value) return
   if (document.querySelector('dialog[open]')) return
-  if (!window.confirm('Recharger l’application ? Les saisies, photos locales et simulations non publiées seront perdues.')) return
+  if (!window.confirm('Recharger l’application ? Les saisies, photos non enregistrées et simulations non publiées seront perdues.')) return
   updating.value = true
   try { await activate(true) }
   finally { updating.value = false }

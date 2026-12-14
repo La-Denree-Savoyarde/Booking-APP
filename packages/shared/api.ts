@@ -27,14 +27,14 @@ export const apiOrigin = /^https?:\/\//i.test(baseUrl) ? new URL(baseUrl).origin
 export async function request<T>(path: string, method = 'GET', body?: unknown, isPublic = false, signal?: AbortSignal): Promise<T> {
   if (method !== 'GET' && typeof navigator !== 'undefined' && navigator.onLine === false) throw new NetworkError()
   const headers = new Headers({ Accept: 'application/json' })
-  if (body !== undefined) headers.set('Content-Type', 'application/json')
+  if (body !== undefined && !(body instanceof FormData)) headers.set('Content-Type', 'application/json')
   let response: Response
   try {
     response = await fetch(baseUrl + path, {
       signal,
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body instanceof FormData ? body : JSON.stringify(body),
       cache: 'no-store',
       redirect: 'error',
       credentials: isPublic ? 'omit' : 'include',

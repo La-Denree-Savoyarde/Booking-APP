@@ -33,11 +33,11 @@ La carte charge les plats visibles et masqués depuis le serveur. L’administra
 
 Le bouton **Aperçu public** lit la route publique `GET /menu` sans cookie. Tant que l’aperçu est ouvert, il est rechargé après l’enregistrement d’un plat ou un changement de visibilité.
 
-Les photos sont des aperçus en mémoire. Elles ne sont jamais envoyées à l’API et disparaissent au rechargement ou à la déconnexion.
+Enregistrer un plat avec une nouvelle photo envoie le JPEG recadré à `POST /api/v1/admin/menu/{id}/photo` (champ multipart `photo`). Si l’envoi échoue, réessayer dans la fiche ouverte pour conserver le recadrage.
 
 Pour les photos déjà publiées, le site et la PWA résolvent `photo_url` commençant par `/uploads/` ou `uploads/` à la racine de l’API, par exemple `https://api.ladenreesavoyarde.fr/uploads/icon-512.png`. En développement avec une API relative, le proxy Vite transmet ces chemins à la même cible que les requêtes API.
 
-Pour illustrer un plat sur la carte publique, placer sa photo dans `apps/site/src/assets/dishes/` avec l’identifiant du plat comme nom de fichier (JPEG, WebP ou AVIF), puis recompiler le site. La carte affiche la photo uniquement avec le plat publié.
+Pour ajouter une image de secours, placer sa photo dans `apps/site/src/assets/dishes/` avec l’identifiant du plat comme nom de fichier (JPEG, WebP ou AVIF), puis recompiler le site. La carte affiche la photo uniquement avec le plat publié.
 
 Depuis **Réservations**, **Mode service** affiche les réservations actives du jour à Yvoire. Il actualise la journée chaque minute et au retour au premier plan. En cas de perte de connexion, la dernière liste consultée reste visible en mémoire avec son heure de lecture. Sur les appareils compatibles, le personnel peut garder l’écran allumé pendant le service.
 

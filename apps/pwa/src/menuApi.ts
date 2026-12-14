@@ -53,6 +53,11 @@ export function createMenuApi() {
         throw new Error('La rubrique n’a pas pu être confirmée. Actualisez la carte avant de réessayer.')
       }
     },
+    async uploadPhoto(id: string, photo: Blob) {
+      const form = new FormData()
+      form.append('photo', photo, 'plat.jpg')
+      await request('/admin/menu/' + encodeURIComponent(id) + '/photo', 'POST', form)
+    },
     update,
     remove: (id: string) => menuRequest('/' + encodeURIComponent(id), 'DELETE'),
     setVisibility(item: MenuItem, visible: boolean) {

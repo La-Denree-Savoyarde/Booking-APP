@@ -6,9 +6,9 @@ Le téléphone se modifie dans `apps/site/src/contact.ts`. Saisir les dix chiffr
 
 Les services et congés publiés ont priorité. Un message saisonnier est utilisé en l’absence de services. Les vacances de Noël ne sont associées à aucune date fictive. Quand il existe des services réservables après une fermeture, le calendrier s’ouvre sur le premier mois réservable. L’API actuelle ne prend en charge en production que les débuts de service de midi et de 13 h 30. Elle vérifie la capacité à l’envoi de la demande.
 
-Les fichiers `apps/site/src/assets/dishes/<identifiant-du-plat>.jpg` sont associés au plat par identifiant. PNG, JPEG, WebP et AVIF sont acceptés. Le démarrage du serveur de développement et la compilation lancent `scripts/images.mjs`. Redémarrer le serveur après l’ajout d’une image. La génération de variantes utilise les images de référence actuelles et leurs cadrages CSS. Pour de véritables photos de l’accueil, revoir les cadrages des classes hero-photo, fondue et cheese. Les futures URL photo_url ont priorité sur les ressources locales.
+Les fichiers `apps/site/src/assets/dishes/<identifiant-du-plat>.jpg` sont associés au plat par identifiant. PNG, JPEG, WebP et AVIF sont acceptés. Le démarrage du serveur de développement et la compilation lancent `scripts/images.mjs`. Redémarrer le serveur après l’ajout d’une image. La génération de variantes utilise les images de référence actuelles et leurs cadrages CSS. Pour de véritables photos de l’accueil, revoir les cadrages des classes hero-photo, fondue et cheese. Les URL photo_url ont priorité sur les ressources locales.
 
-Les photos prises dans la fiche administrateur sont des essais en mémoire. Elles disparaissent au rechargement, à la déconnexion ou au changement de compte. L’aperçu public de l’app les superpose aux plats visibles. Aucune écriture de photo ne part vers l’API. Les [propositions pour le serveur](backend-proposals.md) détaillent le stockage nécessaire.
+Enregistrer un plat avec une nouvelle photo envoie le JPEG recadré à `POST /api/v1/admin/menu/{id}/photo` (champ multipart `photo`). Si l’envoi échoue, réessayer dans la fiche ouverte pour conserver le recadrage.
 
 ## Contrôles reproductibles
 

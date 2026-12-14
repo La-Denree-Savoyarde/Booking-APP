@@ -37,7 +37,6 @@ const previewOpen = ref(false)
 const previewError = ref('')
 
 const dialog = ref<HTMLDialogElement>()
-const photos = ref(new Map<string,string>())
 const photo = ref('')
 const photoBusy = ref(false)
 const rubric = ref('')
@@ -73,6 +72,7 @@ function crop(preview = false) {
   if (!ctx) throw new Error('Recadrage impossible.')
   ctx.drawImage(image, (image.width - width) * horizontal.value / 100, (image.height - height) * vertical.value / 100,
     width, height, 0, 0, canvas.width, canvas.height)
+  if (!preview) return canvas
   photo.value = canvas.toDataURL('image/jpeg', .82)
 }
 async function choosePhoto(event: Event) {
@@ -99,13 +99,6 @@ async function choosePhoto(event: Event) {
     URL.revokeObjectURL(url)
     if (id === generation) photoBusy.value = false
   }
-}
-function previewPhoto(item: MenuItem) {
-  return photos.value.get(item.id) ?? publishedPhoto(item)
-}
-function keepPhoto(id: string) {
-  if (photo.value === (editingItem.value && publishedPhoto(editingItem.value) || '')) photos.value.delete(id)
-  else photos.value.set(id, photo.value)
 }
 function add(){
   cancelEdit()
@@ -197,7 +190,6 @@ function removeItem(item: MenuItem) {
   void run(async () => {
     await api.remove(item.id)
     items.value = items.value?.filter(existing => existing.id !== item.id)
-    photos.value.delete(item.id)
     dialog.value?.close()
     notice.value = `« ${item.title} » a été supprimé.`
     if (previewOpen.value) await loadPreview()
@@ -262,7 +254,7 @@ function resetForm() {
 async function editItem(item: MenuItem) {
   category.value = categoryOf(item) ?? ''
   editingItem.value = item
-  photo.value = previewPhoto(item) ?? ''
+  photo.value = publishedPhoto(item) ?? ''
   title.value = item.title
   description.value = item.description ?? ''
   const digits = String(item.price_cents).padStart(3, '0')
@@ -291,10 +283,6 @@ function saveItem() {
     return
   }
 
-  if (source.value) {
-    try { crop() }
-    catch { error.value = 'Cette photo ne peut pas être recadrée.'; return }
-  }
   const original = editingItem.value
   const input = {
     title: title.value.trim(),
@@ -308,20 +296,37 @@ function saveItem() {
     const display_order = category.value && (!original || categoryOf(original) !== category.value)
       ? nextOrder(category.value, items.value ?? [])
       : original?.display_order
-    if(original && original.title===input.title && (original.description??'')===input.description && original.price_cents===cents && original.is_visible===visible.value && original.display_order===display_order && original.customSection===input.customSection){
-      keepPhoto(original.id)
-      dialog.value?.close()
-      notice.value='Aperçu local mis à jour. Le site est inchangé.'
-      return
+    let jpeg: Blob | undefined
+    if (source.value) {
+      const canvas = crop()
+      if (!canvas) throw new Error('Recadrage impossible.')
+      jpeg = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Conversion JPEG impossible.')), 'image/jpeg', .82))
     }
-    const item = original
+    const unchanged = original && original.title === input.title && (original.description ?? '') === input.description
+      && original.price_cents === cents && original.is_visible === input.is_visible
+      && original.display_order === display_order && original.customSection === input.customSection
+    const item = unchanged ? original : original
       ? await api.update(original.id, { ...input, display_order })
       : await api.add({ ...input, display_order })
     items.value = sortItems([...(items.value ?? []).filter(existing => existing.id !== item.id), item])
+    if (jpeg) {
+      // Keep the saved ID so a retry never creates a second dish.
+      editingItem.value = item
+      try {
+        await api.uploadPhoto(item.id, jpeg)
+      } catch (cause) {
+        const detail = cause instanceof Error ? cause.message : ''
+        throw new Error('Plat enregistré. Envoi de la photo non confirmé. ' + detail + ' Réessayez avec Enregistrer.')
+      }
+    }
     notice.value = `${original ? 'Modification enregistrée.' : 'Plat ajouté.'} ${item.is_visible ? 'Visible sur le site.' : 'Masqué sur le site.'}`
-    keepPhoto(item.id)
     dialog.value?.close()
     resetForm()
+    if (jpeg) {
+      try { await loadMenu() }
+      catch { notice.value = 'Photo envoyée. Actualisez la carte pour la voir.' }
+    }
     if (previewOpen.value) await loadPreview()
   })
 }
@@ -336,7 +341,7 @@ function changeVisibility(item: MenuItem) {
 }
 </script>
 <template>
-<section class="admin" :data-local-photos="photos.size || undefined">
+<section class="admin">
   <div class="row"><h1>La carte</h1><button class="primary" :disabled="busy || !items || offline" @click="add">＋ Ajouter</button></div>
   <p v-if="items">{{ items.filter(i=>i.is_visible).length }} sur {{ items.length }} visibles sur le site</p>
   <p v-if="busy" role="status">Chargement…</p>
@@ -360,11 +365,10 @@ function changeVisibility(item: MenuItem) {
   </div>
   <section v-if="previewOpen" class="note">
     <h2>Carte du site</h2>
-    <p v-if="photos.size">Les modifications de photos sont visibles ici uniquement. Elles seront perdues à la déconnexion ou au rechargement.</p>
     <p v-if="previewError" role="alert">{{ previewError }}</p>
     <p v-else-if="!publicItems">Chargement…</p>
     <p v-else-if="!publicItems.length">Aucun plat visible.</p>
-    <p v-for="i in publicItems" :key="i.id"><img v-if="previewPhoto(i)" class="preview" :src="previewPhoto(i)" alt="" loading="lazy">{{ i.title }} · {{ formatPrice.format(i.price_cents/100) }}<small>{{ i.description }}</small></p>
+    <p v-for="i in publicItems" :key="i.id"><img v-if="publishedPhoto(i)" class="preview" :src="publishedPhoto(i)" alt="" loading="lazy">{{ i.title }} · {{ formatPrice.format(i.price_cents/100) }}<small>{{ i.description }}</small></p>
   </section>
   <p v-if="items && !groups.length">{{ items.length?'Aucun plat ne correspond aux filtres.':'Ajoutez votre premier plat.' }}</p>
   <section v-for="group in groups" :key="group.label">
@@ -373,9 +377,9 @@ function changeVisibility(item: MenuItem) {
     <div class="box">
       <div v-for="item in group.entries" :key="item.id" class="row line">
         <button class="plain row grow dish" :disabled="busy || offline" :aria-label="'Modifier '+item.title" @click="editItem(item)">
-          <img v-if="previewPhoto(item)" :src="previewPhoto(item)" alt="">
+          <img v-if="publishedPhoto(item)" :src="publishedPhoto(item)" alt="">
           <span v-else class="placeholder"><AppIcon name="image-plus"/></span>
-          <span class="grow">{{ item.title }}<small>{{ item.description }}</small>{{ formatPrice.format(item.price_cents/100) }}<small v-if="photos.has(item.id)">Photo locale</small></span>
+          <span class="grow">{{ item.title }}<small>{{ item.description }}</small>{{ formatPrice.format(item.price_cents/100) }}</span>
         </button>
         <button class="plain toggle" role="switch" :aria-label="'Afficher '+item.title+' sur le site'" :aria-checked="item.is_visible" :disabled="busy || offline" @click="changeVisibility(item)">
           <span></span>{{ item.is_visible?'Visible':'Masqué' }}
@@ -409,14 +413,15 @@ function changeVisibility(item: MenuItem) {
         <label class="check"><input v-model="visible" type="checkbox">Afficher le plat sur le site</label>
         <label>Prendre une photo<input type="file" accept="image/*" capture="environment" @change="choosePhoto"></label>
         <label>Choisir dans la galerie<input type="file" accept="image/*" @change="choosePhoto"></label>
-        <small>La photo reste sur cet appareil jusqu’au rechargement ou à la déconnexion. Elle ne sera pas publiée.</small>
+        <small>Enregistrer envoie la photo recadrée et remplace la photo existante.</small>
         <p v-if="photoBusy" role="status">Préparation de la photo…</p>
         <div v-if="source" class="crop-controls">
           <label>Zoom<input v-model.number="zoom" type="range" min="1" max="3" step=".05" @input="crop(true)"></label>
           <label>Horizontal<input v-model.number="horizontal" type="range" min="0" max="100" @input="crop(true)"></label>
           <label>Vertical<input v-model.number="vertical" type="range" min="0" max="100" @input="crop(true)"></label>
         </div>
-        <template v-if="photo"><img class="preview" :src="photo" alt="Aperçu local du plat"><button type="button" @click="clearPhoto">Retirer la photo</button></template>
+        <img v-if="photo" class="preview" :src="photo" alt="Aperçu du plat">
+        <button v-if="source" type="button" @click="clearPhoto(); photo = editingItem && publishedPhoto(editingItem) || ''">Annuler le choix de photo</button>
         <template v-if="editingItem && categoryOf(editingItem) && category===categoryOf(editingItem)">
           <h3>Ordre dans la rubrique</h3>
           <small>Le déplacement est enregistré immédiatement.</small>

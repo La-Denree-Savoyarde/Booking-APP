@@ -15,6 +15,13 @@ const fixture = async (page, options = {}) => {
     window.turnstile = { render(_, opts) { opts.callback('fixture'); return 'id' }, remove() {} }
     Object.defineProperty(navigator,'share',{ value:async ({ text }) => { window.shared = text } })
   })
+  await page.context().route('**/uploads/plat.jpg', async route => {
+    const form = await new Response(state.upload.postDataBuffer(), {
+      headers:{'Content-Type':state.upload.headers()['content-type']},
+    }).formData()
+    const photo = form.get('photo')
+    return route.fulfill({contentType:photo.type, body:Buffer.from(await photo.arrayBuffer())})
+  })
   await page.context().route('**/api/v1/**', async route => {
     const req = route.request()
     const url = new URL(req.url())
@@ -27,13 +34,23 @@ const fixture = async (page, options = {}) => {
       if (state.breakHours) return route.abort()
       return send({ weekly_hours:state.hours, upcoming_closures:state.closures })
     }
+    if (path === '/admin/menu' && req.method() === 'POST') {
+      state.created = { ...req.postDataJSON(), id:'new' }
+      return send(state.created)
+    }
+    if (path === '/admin/menu/0/photo' || path === '/admin/menu/new/photo') {
+      if (state.failPhoto) return route.fulfill({status:500,json:{}})
+      state.upload = req
+      state.uploadId = path.split('/')[3]
+      return send({ photo_url:'/uploads/plat.jpg' })
+    }
     if (path === '/menu' || path === '/admin/menu') {
       if (state.breakMenu) return route.abort()
       if (state.delay) await new Promise(resolve => setTimeout(resolve, state.delay))
       return send({ items:Array.from({length:52},(_,i)=>({
         id:String(i),title:'Fondue '+i, description:'Au fromage', price_cents:1700,
         is_visible:i!==51, display_order:(i < 26 ? 104000000 : 101000000) + i,
-        photo_url:state.photos && i!==50 ? '/icon-192.png?item='+i : undefined,
+        photo_url:state.uploadId === String(i) ? '/uploads/plat.jpg' : state.photos && i!==50 ? '/icon-192.png?item='+i : undefined,
       })) })
     }
     if (path === '/bookings') return send({ id:'test', status:state.status })
@@ -203,7 +220,24 @@ test('employee cannot edit menu or hours', async ({page}) => {
   await expect(page.locator('h1')).toHaveText('Mes horaires')
   await expect(page.getByRole('button',{name:/Modifier/})).toHaveCount(0)
 })
-test('admin crops local preview without a write and reviews published hours', async ({page}) => {
+test('admin retries a failed photo upload without duplicating the dish', async ({page}) => {
+  const state = await fixture(page,{failPhoto:true})
+  await page.goto(panel+'/#/carte')
+  await page.getByRole('button',{name:/Ajouter$/}).first().click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Nom').fill('Test')
+  await dialog.locator('select').selectOption({index:1})
+  await dialog.getByLabel('Prix').fill('10')
+  await dialog.locator('input[capture]').setInputFiles('apps/site/public/icon-512.png')
+  const save = dialog.getByRole('button',{name:'Enregistrer'})
+  await save.click()
+  await expect(dialog.getByRole('alert')).toContainText('Envoi de la photo non confirmé')
+  state.failPhoto = false
+  await save.click()
+  await expect(dialog).toBeHidden()
+  expect(state.writes).toEqual(['/admin/menu','/admin/menu/new/photo','/admin/menu/new/photo'])
+})
+test('admin crops and uploads a dish photo and reviews published hours', async ({page}) => {
   const state = await fixture(page)
   await page.goto(panel+'/#/carte')
   await page.getByRole('button',{name:'Modifier Fondue 0',exact:true}).click()
@@ -213,14 +247,24 @@ test('admin crops local preview without a write and reviews published hours', as
   await page.getByRole('button',{name:'Enregistrer',exact:true}).click()
   await page.getByRole('button',{name:'Aperçu public'}).click()
   await expect(page.locator('section.note img')).toHaveCount(1)
-  expect(state.writes).toEqual([])
+  expect(state.writes).toEqual(['/admin/menu/0/photo'])
+  expect(state.upload.method()).toBe('POST')
+  const form = await new Response(state.upload.postDataBuffer(), {
+    headers:{'Content-Type':state.upload.headers()['content-type']},
+  }).formData()
+  expect(form.get('photo').type).toBe('image/jpeg')
+  expect(form.get('photo').size).toBeGreaterThan(0)
+  await page.reload()
+  const image = page.locator('.admin img[src$="/uploads/plat.jpg"]').first()
+  await expect(image).toBeVisible()
+  await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(0)
   await page.getByRole('link',{name:'Horaires'}).click()
   await page.getByRole('button',{name:/Vendredi.*Modifier/}).click()
   await page.locator('input[type=time]').last().fill('15:00')
   await expect(page.locator('dialog .note')).toContainText('15:00')
   await page.getByRole('button',{name:'Publier ces horaires'}).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(state.writes).toEqual(['/admin/schedule/hours'])
+  expect(state.writes).toEqual(['/admin/menu/0/photo','/admin/schedule/hours'])
 })
 test('responsive layouts and axe', async ({page}) => {
   test.setTimeout(100000)
