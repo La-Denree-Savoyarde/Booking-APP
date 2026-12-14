@@ -35,6 +35,8 @@ Le bouton **Aperçu public** lit la route publique `GET /menu` sans cookie. Tant
 
 Les photos sont des aperçus en mémoire. Elles ne sont jamais envoyées à l’API et disparaissent au rechargement ou à la déconnexion.
 
+Pour les photos déjà publiées, le site et la PWA résolvent `photo_url` commençant par `/uploads/` ou `uploads/` à la racine de l’API, par exemple `https://api.ladenreesavoyarde.fr/uploads/icon-512.png`. En développement avec une API relative, le proxy Vite transmet ces chemins à la même cible que les requêtes API.
+
 Pour illustrer un plat sur la carte publique, placer sa photo dans `apps/site/src/assets/dishes/` avec l’identifiant du plat comme nom de fichier (JPEG, WebP ou AVIF), puis recompiler le site. La carte affiche la photo uniquement avec le plat publié.
 
 Depuis **Réservations**, **Mode service** affiche les réservations actives du jour à Yvoire. Il actualise la journée chaque minute et au retour au premier plan. En cas de perte de connexion, la dernière liste consultée reste visible en mémoire avec son heure de lecture. Sur les appareils compatibles, le personnel peut garder l’écran allumé pendant le service.
@@ -139,6 +141,19 @@ Sur le VPS actuel, le conteneur `lds-caddy-1` monte `/opt/lds/Caddyfile` sur `/e
 docker exec lds-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 docker exec lds-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
+
+#### Tri des fichiers dans /opt/lds
+
+Conserver le `Caddyfile` actif, `docker-compose.prod.yml` et les répertoires de certificats, d’applications et d’uploads. Avant tout déplacement, contrôler les montages, les imports (y compris les motifs avec joker) et les scripts de déploiement.
+
+```sh
+cd /opt/lds || exit 1
+docker inspect lds-caddy-1 --format '{{range .Mounts}}{{println .Source "->" .Destination}}{{end}}'
+grep -nE 'import|uploads|file_server|reverse_proxy' Caddyfile *.caddy
+grep -nE 'caddy|Caddy|uploads' docker-compose.prod.yml
+```
+
+Comparer chaque `Caddyfile.before-*` et `Caddyfile.public-backup.*` au fichier actif avec `diff -u`. Vérifier séparément si `public-site-*.caddy` est encore importé. Archiver uniquement les copies sans référence hors des dossiers servis ou importés. Valider ensuite la configuration avec la commande ci-dessus et vérifier le site, la PWA et une image connue sous `/uploads/`. En cas d’échec, restaurer les fichiers déplacés avant tout rechargement.
 
 Le workflow frontend transfère les fichiers compilés. L’installation et le rechargement de la règle Caddy sur le VPS s’effectuent séparément. Pour tester le même fragment localement, définir `LDS_SITE_ROOT` vers le dossier `apps/site/dist` compilé, importer le fragment dans un hôte HTTP local, puis lancer `node apps/site/verify-build.mjs --preview=http://127.0.0.1:8180` depuis la racine du dépôt.
 

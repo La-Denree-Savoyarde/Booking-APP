@@ -1,4 +1,4 @@
-import { request } from './api'
+import { apiOrigin, request } from './api'
 import { readMenuSection, sectionRecordName } from './menuSections'
 
 export type MenuItemInput = {
@@ -49,5 +49,8 @@ export async function listPublicMenu(signal?: AbortSignal) {
 
 export function publishedPhoto(item: MenuItem) {
   const url = item.photo_url
+  if (typeof url === 'string' && /^\/?uploads\//.test(url)) {
+    return apiOrigin + '/' + url.replace(/^\//, '')
+  }
   return typeof url === 'string' && /^(https:\/\/|\/(?!\/))/.test(url) ? url : undefined
 }

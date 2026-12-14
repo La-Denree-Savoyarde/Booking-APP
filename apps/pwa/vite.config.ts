@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => ({
     port: 5174,
     watch: isWslOnWindowsDrive ? { usePolling: true, interval: 500 } : undefined,
     proxy: {
+      '/uploads/': loadEnv(mode, '.', 'VITE_').VITE_BOOKING_API_PROXY_TARGET || 'http://localhost:8080',
       '/api/v1': {
         target: loadEnv(mode, '.', 'VITE_').VITE_BOOKING_API_PROXY_TARGET || 'http://localhost:8080',
       },

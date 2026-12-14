@@ -22,6 +22,8 @@ export class NetworkError extends Error {
 const baseUrl = (import.meta.env.VITE_BOOKING_API_BASE_URL?.trim()
   || import.meta.env.VITE_MENU_API_BASE_URL?.trim() || '/api/v1').replace(/\/+$/, '')
 
+export const apiOrigin = /^https?:\/\//i.test(baseUrl) ? new URL(baseUrl).origin : ''
+
 export async function request<T>(path: string, method = 'GET', body?: unknown, isPublic = false, signal?: AbortSignal): Promise<T> {
   if (method !== 'GET' && typeof navigator !== 'undefined' && navigator.onLine === false) throw new NetworkError()
   const headers = new Headers({ Accept: 'application/json' })

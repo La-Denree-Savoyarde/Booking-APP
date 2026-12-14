@@ -3,6 +3,25 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 
+test('les photos publiées utilisent la racine du domaine API', async t => {
+  const server = await createServer({
+    root: fileURLToPath(new URL('../../../', import.meta.url)),
+    configFile: false, envFile: false,
+    define: { 'import.meta.env.VITE_BOOKING_API_BASE_URL': JSON.stringify('https://api.example.org/api/v1') },
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  const { publishedPhoto } = await server.ssrLoadModule('/packages/shared/menuApi.ts')
+  for (const photo_url of ['/uploads/icon.png', 'uploads/icon.png']) {
+    assert.equal(publishedPhoto({ photo_url }), 'https://api.example.org/uploads/icon.png')
+  }
+  for (const photo_url of ['/icon.png', 'https://cdn.example.org/photo.jpg']) {
+    assert.equal(publishedPhoto({ photo_url }), photo_url)
+  }
+  assert.equal(publishedPhoto({ photo_url: '//example.org/icon.png' }), undefined)
+})
+
 test('une rubrique créée dans l’admin reste disponible et classe les plats publics', async t => {
   const server = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)),
