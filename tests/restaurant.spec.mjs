@@ -15,13 +15,6 @@ const fixture = async (page, options = {}) => {
     window.turnstile = { render(_, opts) { opts.callback('fixture'); return 'id' }, remove() {} }
     Object.defineProperty(navigator,'share',{ value:async ({ text }) => { window.shared = text } })
   })
-  await page.context().route('**/uploads/plat.jpg', async route => {
-    const form = await new Response(state.upload.postDataBuffer(), {
-      headers:{'Content-Type':state.upload.headers()['content-type']},
-    }).formData()
-    const photo = form.get('photo')
-    return route.fulfill({contentType:photo.type, body:Buffer.from(await photo.arrayBuffer())})
-  })
   await page.context().route('**/api/v1/**', async route => {
     const req = route.request()
     const url = new URL(req.url())
@@ -239,6 +232,31 @@ test('admin retries a failed photo upload without duplicating the dish', async (
 })
 test('admin crops and uploads a dish photo and reviews published hours', async ({page}) => {
   const state = await fixture(page)
+  await page.route('**/uploads/plat.jpg', async route => {
+    if (!state.image) {
+      const data = await page.evaluate(() => window.uploadedPhoto)
+      state.image = Buffer.from(data.split(',')[1], 'base64')
+    }
+    await route.fulfill({contentType:'image/jpeg', body:state.image})
+  })
+  // WebKit omits file bytes from intercepted multipart requests. Read the
+  // browser's serialized request before Playwright intercepts it.
+  await page.addInitScript(() => {
+    const send = window.fetch
+    window.fetch = async (url, options) => {
+      if (options?.body instanceof FormData && String(url).endsWith('/photo')) {
+        const request = new Request(url, options)
+        const photo = (await request.clone().formData()).get('photo')
+        window.uploadedPhoto = await new Promise(resolve => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result)
+          reader.readAsDataURL(photo)
+        })
+        return send(request)
+      }
+      return send(url, options)
+    }
+  })
   await page.goto(panel+'/#/carte')
   await page.getByRole('button',{name:'Modifier Fondue 0',exact:true}).click()
   await page.locator('input[type=file]:not([capture])').setInputFiles('apps/site/public/icon-512.png')
@@ -249,11 +267,10 @@ test('admin crops and uploads a dish photo and reviews published hours', async (
   await expect(page.locator('section.note img')).toHaveCount(1)
   expect(state.writes).toEqual(['/admin/menu/0/photo'])
   expect(state.upload.method()).toBe('POST')
-  const form = await new Response(state.upload.postDataBuffer(), {
-    headers:{'Content-Type':state.upload.headers()['content-type']},
-  }).formData()
-  expect(form.get('photo').type).toBe('image/jpeg')
-  expect(form.get('photo').size).toBeGreaterThan(0)
+  expect(state.upload.headers()['content-type']).toMatch(/^multipart\/form-data; boundary=/)
+  const data = await page.evaluate(() => window.uploadedPhoto)
+  expect(data).toMatch(/^data:image\/jpeg;base64,.+/)
+  await expect.poll(() => !!state.image).toBe(true)
   await page.reload()
   const image = page.locator('.admin img[src$="/uploads/plat.jpg"]').first()
   await expect(image).toBeVisible()
