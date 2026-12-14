@@ -10,16 +10,31 @@
     "test": "pnpm --filter @booking/pwa test",
     "test:e2e": "playwright test",
     "audit:front": "node scripts/audit.mjs",
-    "preview": "pnpm --parallel --filter \"./apps/*\" preview"
+    "preview": "pnpm --parallel --filter \"./apps/*\" preview",
+    "lint": "eslint . --max-warnings=0",
+    "check:unused": "knip",
+    "format:check": "prettier --check \"*.config.mjs\" \"knip.json\" \"apps/pwa/src/use*.ts\" \"apps/pwa/src/components/Staff*.vue\" \"apps/site/src/{components/Booking*,components/GuestCount,views/Restaurant*,views/PublicBooking}.vue\" \"packages/shared/api.ts\" \"tests/*.mjs\"",
+    "format": "prettier --write \"*.config.mjs\" \"knip.json\" \"apps/pwa/src/use*.ts\" \"apps/pwa/src/components/Staff*.vue\" \"apps/site/src/{components/Booking*,components/GuestCount,views/Restaurant*,views/PublicBooking}.vue\" \"packages/shared/api.ts\" \"tests/*.mjs\"",
+    "check": "pnpm lint && pnpm check:unused && pnpm format:check && pnpm test",
+    "test:visual": "playwright test tests/visual.spec.mjs"
   },
   "type": "module",
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",
     "chrome-launcher": "^1.2.3",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "knip": "^5.88.1",
     "lighthouse": "^13.8.0",
+    "prettier": "^3.10.2",
     "sharp": "^0.35.6",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0",
     "vite": "6.4.6",
-    "vue": "3.5.47"
+    "vue": "3.5.47",
+    "vue-eslint-parser": "^10.5.1"
   }
 }

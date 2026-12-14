@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StaffButton from '../components/StaffButton.vue'
+import StaffDialog from '../components/StaffDialog.vue'
 import { inject, computed, nextTick, onDeactivated, onActivated, onUnmounted, ref } from 'vue'
 import { shiftDay } from '../../../../packages/shared/dates'
 import { seasonEnd, seasonBoundary, beforeSeason, afterSeason, offSeasonEnd } from '../../../../packages/shared/season'
@@ -35,7 +37,7 @@ const format=(d:string)=>new Date(d+'T12:00:00Z').toLocaleDateString('fr-FR',{da
 const text=(slots:Interval[])=>slots.map(s=>s.from+' – '+s.to).join('\n') || 'Fermé'
 const published=computed(()=>scheduleForDate(today.value,[],schedule.value))
 const closures=computed(()=>(schedule.value?.upcoming_closures??[]).filter(c=>c.end_date>=today.value))
-const dialog=ref<HTMLDialogElement>()
+const dialog=ref<InstanceType<typeof StaffDialog>>()
 const editNumber=ref(0)
 const mode=ref<'weekly'|'closure'|'season'>('weekly')
 const day=ref(1), selected=ref<number[]>([])
@@ -201,11 +203,10 @@ function removeSeason(){
       </div>
     </div>
     <template v-if="admin && limit">
-      <button class="danger wide" :disabled="offline || busy" @click="removeSeason">Retirer la saison et fermer la semaine</button>
+      <StaffButton variant="danger" wide :disabled="offline || busy" @click="removeSeason">Retirer la saison et fermer la semaine</StaffButton>
     </template>
   </template>
-  <dialog v-if="admin" ref="dialog" aria-labelledby="hours-title" @cancel="busy && $event.preventDefault()">
-    <div class="row"><h2 id="hours-title">{{ title }}</h2><button :disabled="busy" @click="dialog?.close()">Fermer</button></div>
+  <StaffDialog v-if="admin" ref="dialog" title-id="hours-title" :title="title" :busy="busy">
     <form @submit.prevent="save">
       <fieldset :disabled="busy || offline">
         <small v-if="weekly">Chaque semaine, sauf fermeture exceptionnelle.</small>
@@ -218,12 +219,12 @@ function removeSeason(){
           <template v-if="season"><h3>Quels jours ?</h3>
             <label v-for="d in week" :key="d" class="check"><input v-model="selected" type="checkbox" :value="d">{{ names[d] }}</label>
           </template>
-          <div class="row">
-            <button v-if="!season" type="button" class="choice" :class="{primary:open}" :aria-pressed="open" @click="open=true">Ouvert</button>
-            <button v-if="!season" type="button" class="choice" :class="{primary:!open}" :aria-pressed="!open" @click="open=false">Fermé</button>
+          <div v-if="!season" class="row">
+            <button type="button" class="choice" :class="{primary:open}" :aria-pressed="open" @click="open=true">Ouvert</button>
+            <button type="button" class="choice" :class="{primary:!open}" :aria-pressed="!open" @click="open=false">Fermé</button>
           </div>
           <template v-if="open">
-            <div v-for="(s,i) in slots" :key="i" class="row">
+            <div v-for="(s,i) in slots" :key="i" class="row slot">
               <label class="grow">Ouverture<input v-model="s.from" type="time" required></label>
               <label class="grow">Fermeture<input v-model="s.to" type="time" required></label>
               <button v-if="slots.length>1" type="button" class="plain" :aria-label="'Retirer le service '+(i+1)" @click="slots.splice(i,1)">✕</button>
@@ -250,18 +251,25 @@ function removeSeason(){
             <b>{{ names[change.day] }}</b> · {{ change.before }} → {{ change.after }}
           </p>
         </div>
-        <button class="primary wide" :disabled="!!invalid || (weekly && !weeklyChanges.length)">{{ busy?'Enregistrement…':weekly?'Publier ces horaires':season?'Publier les horaires de la saison':'Publier la fermeture' }}</button>
+        <StaffButton type="submit" variant="primary" wide :disabled="!!invalid || (weekly && !weeklyChanges.length)">{{ busy?'Enregistrement…':weekly?'Publier ces horaires':season?'Publier les horaires de la saison':'Publier la fermeture' }}</StaffButton>
       </fieldset>
     </form>
-  </dialog>
+  </StaffDialog>
 </section>
 </template>
 <style scoped>
 .times { white-space:pre-line; font-variant-numeric:tabular-nums; font-weight:500 }
 .today { display:block; margin-top:.3rem; font-size:1.2rem }
-.edit { text-decoration:underline; color:#105949; font-size:.84rem }
+.edit { text-decoration:underline; color:var(--pine); font-size:.84rem }
 .choice { flex:1; margin-top:.75rem }
-.admin input[type=time] { padding:.35rem }
+.admin .slot { align-items:flex-end; gap:.35rem; margin-top:.75rem }
+.slot label.grow { margin:0 }
+.slot .plain { flex:none; width:44px }
+.admin input[type=time] { padding:.3rem }
+@media (max-width:359px) {
+  .admin .slot { gap:.2rem }
+  .admin input[type=time] { padding-inline:.15rem }
+}
 .closure { border-inline-start: 4px solid #99451b; padding-left: .75rem; }
 .admin summary { padding-block: .75rem; }
 </style>

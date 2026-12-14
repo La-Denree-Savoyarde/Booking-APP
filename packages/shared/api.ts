@@ -1,47 +1,52 @@
 export type OpeningSlot = { day_of_week: number; open_time: string; close_time: string }
 export type ClosureInput = { start_date: string; end_date: string; reason: string }
 export type Closure = ClosureInput & { id: string }
-export type PublicSchedule = { services_by_day?: Record<string, string[]>; is_open?: boolean; closure_reason?: string; weekly_hours: OpeningSlot[]; upcoming_closures: Closure[] }
+export type PublicSchedule = {
+  services_by_day?: Record<string, string[]>
+  is_open?: boolean
+  closure_reason?: string
+  weekly_hours: OpeningSlot[]
+  upcoming_closures: Closure[]
+}
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly detail: string) {
-    super({
-      400: 'Le serveur a refusé les données envoyées.',
-      401: 'Votre session a expiré. Reconnectez-vous.',
-      403: 'Ce compte ne dispose pas des droits administrateur.',
-      404: 'Cette entrée est introuvable. Actualisez la page.',
-      429: 'Trop de demandes. Patientez avant de réessayer.',
-    }[status] ?? 'Le serveur n’a pas pu traiter la demande.')
+  constructor(
+    readonly status: number,
+    readonly detail: string,
+  ) {
+    super(
+      {
+        400: 'Le serveur a refusé les données envoyées.',
+        401: 'Votre session a expiré. Reconnectez-vous.',
+        403: 'Ce compte ne dispose pas des droits administrateur.',
+        404: 'Cette entrée est introuvable. Actualisez la page.',
+        429: 'Trop de demandes. Patientez avant de réessayer.',
+      }[status] ?? 'Le serveur n’a pas pu traiter la demande.',
+    )
   }
 }
 
 export class NetworkError extends Error {
-  constructor() { super('L’API est inaccessible. Vérifiez la connexion puis réessayez.') }
+  constructor() {
+    super('L’API est inaccessible. Vérifiez la connexion puis réessayez.')
+  }
 }
 
-const baseUrl = (import.meta.env.VITE_BOOKING_API_BASE_URL?.trim()
-  || import.meta.env.VITE_MENU_API_BASE_URL?.trim() || '/api/v1').replace(/\/+$/, '')
+const baseUrl = (
+  import.meta.env.VITE_BOOKING_API_BASE_URL?.trim() ||
+  import.meta.env.VITE_MENU_API_BASE_URL?.trim() ||
+  '/api/v1'
+).replace(/\/+$/, '')
 
 export const apiOrigin = /^https?:\/\//i.test(baseUrl) ? new URL(baseUrl).origin : ''
 
-export async function request<T>(path: string, method = 'GET', body?: unknown, isPublic = false, signal?: AbortSignal): Promise<T> {
-  if (method !== 'GET' && typeof navigator !== 'undefined' && navigator.onLine === false) throw new NetworkError()
-  const headers = new Headers({ Accept: 'application/json' })
-  if (body !== undefined && !(body instanceof FormData)) headers.set('Content-Type', 'application/json')
-  let response: Response
-  try {
-    response = await fetch(baseUrl + path, {
-      signal,
-      method,
-      headers,
-      body: body instanceof FormData ? body : JSON.stringify(body),
-      cache: 'no-store',
-      redirect: 'error',
-      credentials: isPublic ? 'omit' : 'include',
-    })
-  } catch {
-    throw new NetworkError()
+export class UnconfirmedWrite extends Error {
+  constructor() {
+    super('Enregistrement non confirmé. Vérifiez le résultat avant de réessayer pour éviter un doublon.')
   }
+}
+
+async function readResponse<T>(path: string, response: Response): Promise<T> {
   if (!response.ok) {
     const data = await response.json().catch(() => null)
     if (response.status === 401 && (path.startsWith('/admin/') || path.startsWith('/staff/'))) {
@@ -49,15 +54,91 @@ export async function request<T>(path: string, method = 'GET', body?: unknown, i
     }
     const error = new ApiError(response.status, typeof data?.error === 'string' ? data.error : '')
     const delay = Number(response.headers.get('Retry-After'))
-    if (response.status === 429 && delay > 0) error.message = 'Trop de demandes. Réessayez dans ' + Math.ceil(delay) + ' s.'
+    if (response.status === 429 && delay > 0)
+      error.message = 'Trop de demandes. Réessayez dans ' + Math.ceil(delay) + ' s.'
     throw error
   }
   if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
+export async function request<T>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  isPublic = false,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (method !== 'GET' && typeof navigator !== 'undefined' && navigator.onLine === false)
+    throw new NetworkError()
+  const upload = body instanceof FormData
+  const headers = new Headers({ Accept: 'application/json' })
+  if (body !== undefined && !upload) headers.set('Content-Type', 'application/json')
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  if (signal?.aborted) cancel()
+  else signal?.addEventListener('abort', cancel, { once: true })
+  // Keep the deadline active during body consumption, including photo uploads.
+  const timer = setTimeout(cancel, upload ? 60_000 : method === 'GET' ? 15_000 : 30_000)
   try {
-    return await response.json() as T
-  } catch {
-    throw new Error('La réponse de l’API est illisible.')
+    const response = await fetch(baseUrl + path, {
+      signal: controller.signal,
+      method,
+      headers,
+      body: upload ? body : JSON.stringify(body),
+      cache: 'no-store',
+      redirect: 'error',
+      credentials: isPublic ? 'omit' : 'include',
+    })
+    return await readResponse<T>(path, response)
+  } catch (cause) {
+    const write = method !== 'GET' && !path.startsWith('/auth/')
+    if (cause instanceof ApiError && (!write || cause.status < 500)) throw cause
+    if (write) throw new UnconfirmedWrite()
+    if (cause instanceof SyntaxError) throw new Error('La réponse de l’API est illisible.', { cause })
+    throw new NetworkError()
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
   }
 }
 
-export const getSchedule = (signal?: AbortSignal) => request<PublicSchedule>('/schedule/status', 'GET', undefined, true, signal)
+export function isSlot(slot: OpeningSlot) {
+  return (
+    Number.isInteger(slot?.day_of_week) &&
+    slot.day_of_week >= 0 &&
+    slot.day_of_week < 7 &&
+    typeof slot.open_time === 'string' &&
+    typeof slot.close_time === 'string'
+  )
+}
+
+export function isClosure(value: Closure) {
+  return (
+    typeof value?.start_date === 'string' &&
+    typeof value.end_date === 'string' &&
+    (value.reason == null || typeof value.reason === 'string')
+  )
+}
+
+export async function getSchedule(signal?: AbortSignal): Promise<PublicSchedule> {
+  const data = await request<PublicSchedule>('/schedule/status', 'GET', undefined, true, signal)
+  const services = data?.services_by_day
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    (data.weekly_hours != null && (!Array.isArray(data.weekly_hours) || !data.weekly_hours.every(isSlot))) ||
+    (data.upcoming_closures != null &&
+      (!Array.isArray(data.upcoming_closures) || !data.upcoming_closures.every(isClosure))) ||
+    (services != null &&
+      (typeof services !== 'object' ||
+        !Object.values(services).every(
+          (times) =>
+            times == null || (Array.isArray(times) && times.every((time) => typeof time === 'string')),
+        ))) ||
+    (!('weekly_hours' in data) && !services)
+  ) {
+    throw new Error('Les horaires reçus sont invalides.')
+  }
+  return { ...data, weekly_hours: data.weekly_hours ?? [], upcoming_closures: data.upcoming_closures ?? [] }
+}

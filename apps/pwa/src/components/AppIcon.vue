@@ -1,27 +1,24 @@
 <script setup lang="ts">
 import Icon from '../../../../packages/shared/Icon.vue'
 import {
-  addOutline, arrowBackOutline, calendarClearOutline, calendarOutline, chevronBackOutline,
+  addOutline, calendarClearOutline, calendarOutline, chevronBackOutline,
   chevronDownOutline, chevronForwardOutline, closeOutline, imageOutline, personOutline,
-  restaurantOutline, timeOutline, trashOutline,
+  restaurantOutline, timeOutline,
 } from 'ionicons/icons'
 
 const icons = {
   calendar: calendarOutline,
   'calendar-days': calendarOutline,
   'calendar-range': calendarClearOutline,
-  'calendar-off': calendarClearOutline,
   utensils: restaurantOutline,
   clock: timeOutline,
   user: personOutline,
   'chevron-left': chevronBackOutline,
   'chevron-right': chevronForwardOutline,
   'chevron-down': chevronDownOutline,
-  'arrow-left': arrowBackOutline,
   plus: addOutline,
   x: closeOutline,
   'image-plus': imageOutline,
-  'trash-2': trashOutline,
 }
 defineProps<{ name: keyof typeof icons }>()
 </script>

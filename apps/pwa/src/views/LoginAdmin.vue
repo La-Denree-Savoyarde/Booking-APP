@@ -65,8 +65,8 @@ function submit(event: SubmitEvent) {
 </template>
 
 <style scoped>
-.login { max-width: 34rem; padding: clamp(1rem, 4vw, 1.5rem); border: 1px solid #dae3e2; border-radius: 1rem; background: white; }
-h2 { margin: 0 0 1rem; font-size: 1.25rem; }
+.login { padding: clamp(1rem, 4vw, 1.5rem); border: 1px solid #dae3e2; border-radius: 1rem; background: white; }
+.login h2 { margin: 0 0 1rem; font-size: 1.25rem; }
 fieldset { min-inline-size: 0; padding: 0; border: 0; margin: 0; }
 .notice { padding: .7rem .85rem; background: #ffebc7; color: #694510; border-radius: .55rem; }
 .credentials label { display: grid; gap: .35rem; margin-bottom: .8rem; font-weight: 600; }

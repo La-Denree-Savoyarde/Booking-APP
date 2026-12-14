@@ -1,6 +1,8 @@
 # La Denrée Savoyarde
 
-Le dépôt contient deux applications Vue et Ionic. Les maquettes et le brief sont dans [docs](./docs).
+Le dépôt contient deux applications Vue 3 avec Vue Router, TypeScript, Vite et les icônes Ionicons. Les maquettes et le brief sont dans [docs](./docs).
+
+[Détail des améliorations du front et des vérifications, en anglais](./docs/frontend-improvements.md)
 
 | Application | Développement | Contenu |
 | --- | --- | --- |
@@ -11,9 +13,28 @@ Les vues et composants appartiennent à leur application. Les fonctions communes
 
 ## Développement
 
-Démarrer Booking-API avec ses migrations sur le port 8080. À la racine, lancer `pnpm install` puis `pnpm dev`. Pour une seule application, utiliser `pnpm dev:site` ou `pnpm dev:pwa`. Lancer les tests avec `pnpm test`.
+Utiliser Node 24 et la version de pnpm indiquée dans `package.json`. À la racine, lancer `pnpm install --frozen-lockfile` puis `pnpm dev`. Pour une seule application, utiliser `pnpm dev:site` ou `pnpm dev:pwa`. Le développement connecté utilise une API disponible sur le port 8080 par défaut.
 
 Chaque application possède son propre fichier `.env.local` (voir `.env.example`). Vite transmet `/api/v1` au backend. Adapter `VITE_BOOKING_API_PROXY_TARGET` si nécessaire.
+
+### Vérifier le front sans joindre l’API
+
+Après installation des dépendances et des navigateurs Playwright, exécuter les commandes suivantes dans PowerShell.
+
+```powershell
+pnpm check
+$env:PRERENDER_OFFLINE = '1'
+try { pnpm build } finally { Remove-Item Env:PRERENDER_OFFLINE }
+pnpm test:e2e
+```
+
+- **Contrôles** — `pnpm check` lance ESLint, Knip, Prettier et les tests unitaires. `pnpm format` formate les modules et les tests listés dans `package.json`. Le formatage est introduit progressivement pour limiter les changements dans le code existant.
+- **Compilation** — `PRERENDER_OFFLINE=1` génère les pages statiques sans charger les horaires ni la carte. Cette option concerne seulement le prérendu. Le navigateur utilise toujours l’adresse d’API configurée à la compilation.
+- **Navigateurs** — Pour installer les moteurs, lancer `pnpm exec playwright install chromium firefox webkit`. Les tests simulent les réponses API et Turnstile. Les trois serveurs locaux utilisent les ports 5393 à 5395. En cas de conflit, définir `PW_BASE_PORT` pour déplacer les trois ports ensemble.
+- **Rendu** — `pnpm test:visual` compare le formulaire en développement et après compilation, puis les actions du calendrier avant et après navigation, aux largeurs 320, 390, 768 et 1440 px. Les captures en échec sont jointes aux traces. Ces comparaisons font aussi partie de `pnpm test:e2e`.
+- **Maintenance** — La CI vérifie le code avant de compiler. La configuration Dependabot prévoit une vérification hebdomadaire des dépendances du projet et des actions GitHub.
+
+Les requêtes expirent après 15 s en lecture, 30 s en écriture et 60 s pour une photo. Aucune écriture n’est relancée automatiquement. Si la réponse manque, vérifier le résultat avant de renvoyer la demande. La relecture d’un plat ou des horaires détecte des conflits déjà survenus. Deux modifications peuvent encore se croiser entre la lecture et l’enregistrement.
 
 ## VPS OVH
 
@@ -27,13 +48,15 @@ Sur l’écran de connexion, saisir l’identifiant `admin` ou `employee` et le 
 
 Après connexion, la barre du bas donne accès aux réservations et aux horaires. La carte est réservée au compte administrateur. L’icône de compte en haut à droite permet de consulter son rôle et de se déconnecter. Les liens utilisent Vue Router avec fragment.
 
-Le calendrier lit les réservations du serveur par date pour la semaine ou le mois affiché. Utiliser Actualiser pour récupérer les nouvelles demandes. L’administrateur peut créer une réservation téléphonique confirmée, confirmer une demande ou annuler une réservation. L’employé conserve la lecture seule dans le panneau. Les tables déjà attribuées sont affichées.
+Le calendrier charge en priorité le jour sélectionné, puis les dates voisines de la semaine ou du mois, avec quatre lectures simultanées au maximum. Les données restent en mémoire pendant la session et sont réutilisées pendant une minute. Utiliser Actualiser pour récupérer les nouvelles demandes. L’administrateur peut créer une réservation téléphonique confirmée, confirmer une demande ou annuler une réservation. L’employé conserve la lecture seule dans le panneau. Les tables déjà attribuées sont affichées.
 
 La carte charge les plats visibles et masqués depuis le serveur. L’administrateur peut ajouter, modifier, masquer, publier ou supprimer un plat après confirmation. Les prix sont saisis en euros, puis envoyés en centimes. Le serveur enregistre le plat et applique la visibilité choisie sur le site public.
 
 Le bouton **Aperçu public** lit la route publique `GET /menu` sans cookie. Tant que l’aperçu est ouvert, il est rechargé après l’enregistrement d’un plat ou un changement de visibilité.
 
 Enregistrer un plat avec une nouvelle photo envoie le JPEG recadré à `POST /api/v1/admin/menu/{id}/photo` (champ multipart `photo`). Si l’envoi échoue, réessayer dans la fiche ouverte pour conserver le recadrage.
+
+Dans la fiche d’un plat, **Supprimer la photo** demande une confirmation puis appelle `DELETE /api/v1/admin/menu/{id}/photo`. Cette action supprime définitivement le fichier et conserve le plat. Si la suppression échoue, la photo reste visible et l’administrateur peut réessayer.
 
 Pour les photos déjà publiées, le site et la PWA résolvent `photo_url` commençant par `/uploads/` ou `uploads/` à la racine de l’API, par exemple `https://api.ladenreesavoyarde.fr/uploads/icon-512.png`. En développement avec une API relative, le proxy Vite transmet ces chemins à la même cible que les requêtes API.
 
@@ -48,11 +71,13 @@ Le panneau interprète le champ entier `display_order` selon les plages inclusiv
 | Rubrique | Premier rang | Dernier rang |
 | --- | ---: | ---: |
 | Entrées | 100000000 | 100999999 |
-| Plats | 101000000 | 101999999 |
+| Les spécialités franco-suisses | 101000000 | 101999999 |
 | Accompagnements | 102000000 | 102999999 |
 | Desserts | 103000000 | 103999999 |
+| Les fondues | 104000000 | 104999999 |
+| Rubriques personnalisées | 105000000 | 105999999 |
 
-Tout rang hors de ces plages apparaît dans **À classer** et conserve sa valeur jusqu’au classement manuel. Un ancien rang déjà compris dans une plage est interprété selon cette convention. Les noms des rubriques ne sont pas envoyés au serveur. Le site public reçoit toujours la liste ordonnée. Un autre client qui modifie les plats doit préserver ce champ.
+Tout rang hors de ces plages apparaît dans **À classer** et conserve sa valeur jusqu’au classement manuel. Un ancien rang déjà compris dans une plage est interprété selon cette convention. Une rubrique personnalisée vide est conservée dans une entrée masquée. Les plats classés dans cette rubrique portent son nom dans un préfixe de description que le front retire avant affichage. La convention est décrite dans [menuSections.ts](packages/shared/menuSections.ts). Le site public reçoit toujours la liste ordonnée. Un autre client qui modifie les plats doit préserver ce champ.
 
 Un changement de rubrique place le plat à la fin de sa nouvelle rubrique. Les boutons de déplacement dans la fiche agissent immédiatement sur toute la rubrique, même si la liste est filtrée. Chaque écriture porte sur un plat entier. Le déplacement peut donc être partiel en cas d’échec ou de modifications simultanées. Le panneau relit alors la liste. Vérifier l’ordre avant de réessayer.
 
@@ -64,7 +89,7 @@ Les congés sont publiés sur le site. Le calendrier accepte un glissement ou de
 
 ### Réservation publique et Cloudflare Turnstile
 
-Le formulaire public est accessible sur `/reserver/`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services proposés sont 12 h et 13 h 30.
+Le formulaire public est accessible sur `/reserver/`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services par défaut sont 12 h et 13 h 30. Si l’heure choisie est passée au retour sur la page ou au moment de valider, le client doit choisir un nouveau créneau. Ses coordonnées sont conservées.
 
 Le site et la PWA utilisent automatiquement services_by_day de /schedule/status (0 = dimanche, 6 = samedi). Une liste vide indique une journée sans service. Les fermetures exceptionnelles restent prioritaires. En absence de ce champ, le comportement historique reste actif et VITE_INTERVAL_SERVICES=true permet de tester les services calculés à partir des plages horaires.
 

@@ -23,7 +23,7 @@ export function mergeWeek(original: PublicSchedule, latest: PublicSchedule, days
   }
   return result
 }
-export type ScheduleDraft = {
+type ScheduleDraft = {
   id: number
   name: string
   startsOn: string
@@ -34,16 +34,7 @@ export type ScheduleDraft = {
   evening: boolean
 }
 
-export const dayStatusLabels = {
-  open: 'Ouvert',
-  pause: 'En pause',
-  closed: 'Fermé',
-  annual: 'Fermeture annuelle',
-  overlap: 'Horaires en conflit',
-  empty: 'Horaires non renseignés',
-}
-
-export type DayStatus = keyof typeof dayStatusLabels
+type DayStatus = 'open' | 'pause' | 'closed' | 'annual' | 'overlap' | 'empty'
 
 export function scheduleForDate(day: string, drafts: readonly ScheduleDraft[], schedule?: PublicSchedule): { state: DayStatus; intervals: Interval[]; evening: boolean } {
   const weekday = new Date(day + 'T00:00:00Z').getUTCDay()

@@ -2,7 +2,7 @@
 import { computed, watch } from 'vue'
 import { services, servicesForDate, intervalServices, type newBooking } from '../reservations'
 import type { PublicSchedule } from '../bookingApi'
-import { restaurantToday } from '../reservationDemo'
+import { restaurantToday } from '../../../../packages/shared/dates'
 const props = defineProps<{ draft: ReturnType<typeof newBooking>; customer?: boolean; schedule?: PublicSchedule }>()
 const times = computed(() => props.schedule?.services_by_day || intervalServices
   ? servicesForDate(props.schedule, props.draft.booking_date)
@@ -26,6 +26,6 @@ watch(times, options => {
   </div>
 </template>
 <style scoped>
-.inputs { display:grid; gap:12px }
-input,select,textarea { box-sizing:border-box; display:block; width:100%; margin-top:4px; padding:9px; font:inherit; color:inherit; background:white; border:1px solid #abb8b0; border-radius:8px }
+.inputs { display:grid; grid-template-columns:minmax(0,1fr); gap:12px }
+input,select,textarea { display:block; width:100%; min-width:0; min-height:var(--control-height); margin-top:4px; padding:9px; font-size:16px; background:white; border:1px solid #abb8b0; border-radius:8px }
 </style>

@@ -1,0 +1,16 @@
+{
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs", "tests/*.spec.mjs", "*.config.mjs"],
+      "project": ["packages/shared/**/*.{vue,ts}", "scripts/*.mjs", "tests/*.mjs", "*.config.mjs"]
+    },
+    "apps/pwa": {
+      "entry": ["tests/*.test.mjs"],
+      "project": ["src/**/*.{vue,ts}", "tests/**/*.{mjs,ts}"]
+    },
+    "apps/site": {
+      "entry": ["preview-local.mjs", "render.mjs", "retire-old-worker.js"],
+      "project": ["src/**/*.{vue,ts}", "*.mjs", "*.js"]
+    }
+  }
+}

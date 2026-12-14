@@ -74,7 +74,7 @@ function finish(e:PointerEvent) {
     </div>
     <button type="button" class="wide" @click="select(dates[0],dates[dates.length-1])">Sélectionner tout le mois</button>
   </div>
-  <div class="row">
+  <div class="row period-dates">
     <label class="grow">Début<input type="date" min="0001-01-01" max="9999-12-31" required :value="start" @change="change('start',$event)"></label>
     <label class="grow">Fin incluse<input type="date" min="0001-01-01" max="9999-12-31" required :value="end" @change="change('end',$event)"></label>
   </div>
@@ -83,6 +83,7 @@ function finish(e:PointerEvent) {
 </template>
 <style scoped>
 .calendar { padding:.45rem }
+.calendar .row button { flex:none; width:44px; font-size:1.3rem; padding:0 }
 .calendar strong::first-letter { text-transform:uppercase }
 .days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px 0; text-align:center; touch-action:pan-y pinch-zoom; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
 .days small { padding:.65rem 0 .2rem }
@@ -90,4 +91,6 @@ function finish(e:PointerEvent) {
 .admin .days [aria-pressed=true] { background:#dff1e8; border-radius:6px }
 .admin .days button.edge { background:#105949; color:white; border-radius:50px }
 .admin input { padding:.3rem }
+.admin .period-dates { flex-wrap:wrap; margin:.75rem 0 }
+.period-dates label.grow { flex:1 1 9rem; margin:0 }
 </style>

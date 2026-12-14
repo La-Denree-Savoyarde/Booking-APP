@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { inject, computed, nextTick, onActivated, onDeactivated, ref, shallowRef } from 'vue'
+import StaffButton from '../components/StaffButton.vue'
+import StaffDialog from '../components/StaffDialog.vue'
+import { inject, computed, onActivated, onDeactivated, ref } from 'vue'
+import { useDishPhoto } from '../useDishPhoto'
+import { useDishForm } from '../useDishForm'
+import { useMenuSections } from '../useMenuSections'
 import AppIcon from '../components/AppIcon.vue'
 import '../adminForms.css'
-import { categories, categoryOf, customSectionKey, moveOrders, nextOrder } from '../../../../packages/shared/menuOrder'
+import { categoryOf, moveOrders, nextOrder } from '../../../../packages/shared/menuOrder'
 import { cleanSectionName, customDescriptionLimit, sectionNameLimit, validSectionName } from '../../../../packages/shared/menuSections'
-import { createMenuApi, type MenuItem } from '../menuApi'
+import { UnconfirmedWrite } from '../bookingApi'
+import { checkMenuItem, createMenuApi, type MenuItem } from '../menuApi'
 
 import { publishedPhoto } from '../../../../packages/shared/menuApi'
 const offline = inject('offline', ref(false))
@@ -15,31 +21,25 @@ const sortItems = (items: MenuItem[]) => [...items].sort((a, b) =>
 
 const api = createMenuApi()
 const items = ref<MenuItem[]>()
-const customSections = ref(new Map<string, string>())
-const sectionOptions = computed(() => [
-  ...categories.map(name => ({ key: name, name })),
-  ...[...customSections.value].map(([key, name]) => ({ key, name })),
-])
+const { customSections, sectionOptions, groups, rubric, visibility, search, uniqueSectionKey } = useMenuSections(items)
 const customSection = computed(() => customSections.value.get(category.value))
-const sectionDialog = ref<HTMLDialogElement>()
+const sectionDialog = ref<InstanceType<typeof StaffDialog>>()
 const sectionName = ref('')
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
-const title = ref('')
-const description = ref('')
-const price = ref('')
-const visible = ref(false)
-const editingItem = shallowRef<MenuItem>()
-const nameInput = ref<HTMLInputElement>()
 const publicItems = ref<MenuItem[]>()
 const previewOpen = ref(false)
 const previewError = ref('')
 
-const dialog = ref<HTMLDialogElement>()
-const photo = ref('')
-const photoBusy = ref(false)
-const rubric = ref('')
+const {
+  source, photo, photoBusy, previewCanvas, zoom, horizontal, vertical, startDrag, pan, endDrag,
+  clamp, choosePhoto, crop, resetCrop, clearPhoto,
+} = useDishPhoto(busy, error)
+const {
+  title, description, price, visible, editingItem, nameInput, dialog, category,
+  resetForm: clearFields, editItem: openFields,
+} = useDishForm(photo, clearPhoto)
 const groupItems = computed(() => {
   const current = editingItem.value
   return current ? (items.value ?? []).filter(i => categoryOf(i) === categoryOf(current)) : []
@@ -49,85 +49,33 @@ onDeactivated(() => {
   dialog.value?.close()
   sectionDialog.value?.close()
 })
-const source = shallowRef<HTMLImageElement>()
-const zoom = ref(1)
-const horizontal = ref(50)
-const vertical = ref(50)
-let generation = 0
-function clearPhoto() {
-  generation++
-  source.value = undefined
-  photo.value = ''
-  photoBusy.value = false
-}
-function crop(preview = false) {
-  const image = source.value
-  if (!image) return
-  const width = Math.min(image.width, image.height * 1.5) / zoom.value
-  const height = width / 1.5
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(Math.min(preview ? 510 : 1200, width)))
-  canvas.height = Math.max(1, Math.round(canvas.width / 1.5))
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Recadrage impossible.')
-  ctx.drawImage(image, (image.width - width) * horizontal.value / 100, (image.height - height) * vertical.value / 100,
-    width, height, 0, 0, canvas.width, canvas.height)
-  if (!preview) return canvas
-  photo.value = canvas.toDataURL('image/jpeg', .82)
-}
-async function choosePhoto(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  input.value = ''
-  const id = ++generation
-  const url = URL.createObjectURL(file)
-  photoBusy.value = true
-  error.value = ''
-  try {
-    const image = new Image()
-    image.src = url
-    await image.decode()
-    if (id !== generation) return
-    zoom.value = 1
-    horizontal.value = vertical.value = 50
-    source.value = image
-    crop(true)
-  } catch {
-    if (id === generation) error.value = 'Photo illisible. Essayez une image JPEG ou PNG.'
-  } finally {
-    URL.revokeObjectURL(url)
-    if (id === generation) photoBusy.value = false
-  }
+function removePhoto(item: MenuItem) {
+  if (!window.confirm('Supprimer définitivement la photo de « ' + item.title + ' » ? Le plat sera conservé.')) return
+  void run(async () => {
+    await verifyItem(item)
+    await api.removePhoto(item.id)
+    const updated = { ...item, photo_url: undefined }
+    editingItem.value = updated
+    items.value = items.value?.map(entry => entry.id === item.id ? updated : entry)
+    clearPhoto()
+    notice.value = 'Photo supprimée. Le plat est conservé.'
+    if (previewOpen.value) await loadPreview()
+  })
 }
 function add(){
   cancelEdit()
   category.value = sectionOptions.value.find(({ key }) => key === rubric.value)?.key ?? ''
   dialog.value?.showModal()
 }
-const category = ref('')
-const search = ref('')
-const visibility = ref('all')
-const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-const filteredItems = computed(() => {
-  const query = normalize(search.value.trim())
-  return (items.value ?? []).filter(item =>
-    (visibility.value === 'all' || item.is_visible === (visibility.value === 'visible'))
-    && (!rubric.value || (categoryOf(item)??'À classer')===rubric.value)
-    && normalize(item.title + ' ' + (item.description ?? '')).includes(query),
-  )
-})
-
-const groups = computed(() => [...sectionOptions.value, { key: undefined, name: 'À classer' }].map(({ key, name }) => ({
-  category: key,
-  label: name,
-  entries: filteredItems.value.filter(item => categoryOf(item) === key),
-})).filter(group => group.entries.length))
-
 async function loadMenu() {
   const menu = await api.list()
   items.value = sortItems(menu.items)
   customSections.value = menu.sections
+}
+
+async function verifyItem(item: MenuItem) {
+  await loadMenu()
+  return checkMenuItem(item, items.value ?? [])
 }
 
 function openSectionDialog() {
@@ -142,11 +90,7 @@ function saveSection() {
   void run(async () => {
     if (!validSectionName(name)) throw new Error('Indiquez un nom de rubrique valide de 80 caractères maximum.')
     await loadMenu()
-    const key = customSectionKey(name)
-    const usedNames = [...sectionOptions.value.map(option => option.name), 'À classer', 'Autres propositions']
-    if (usedNames.some(used => customSectionKey(used) === key)) {
-      throw new Error('Une rubrique porte déjà ce nom.')
-    }
+    const key = uniqueSectionKey(name)
     await api.addSection(name)
     customSections.value.set(key, name)
     rubric.value = key
@@ -159,7 +103,7 @@ function move(item: MenuItem, delta: -1 | 1) {
   if (busy.value) return
   void run(async () => {
     // Relire les champs avant les PUT complets pour préserver les modifications récentes.
-    await loadMenu()
+    await verifyItem(item)
     const changes = moveOrders(items.value ?? [], item.id, delta)
     if (!changes.length) throw new Error('La carte a changé. Vérifiez l’ordre avant de réessayer.')
     let failed = false
@@ -188,6 +132,7 @@ function move(item: MenuItem, delta: -1 | 1) {
 function removeItem(item: MenuItem) {
   if (!window.confirm(`Supprimer définitivement « ${item.title} » de la carte ? Pour le conserver, vous pouvez simplement le masquer.`)) return
   void run(async () => {
+    await verifyItem(item)
     await api.remove(item.id)
     items.value = items.value?.filter(existing => existing.id !== item.id)
     dialog.value?.close()
@@ -241,30 +186,15 @@ function refresh() {
   })
 }
 
+let unconfirmedAdd = false
 function resetForm() {
-  clearPhoto()
-  category.value = ''
-  editingItem.value = undefined
-  title.value = ''
-  description.value = ''
-  price.value = ''
-  visible.value = false
+  unconfirmedAdd = false
+  clearFields()
 }
 
-async function editItem(item: MenuItem) {
-  category.value = categoryOf(item) ?? ''
-  editingItem.value = item
-  photo.value = publishedPhoto(item) ?? ''
-  title.value = item.title
-  description.value = item.description ?? ''
-  const digits = String(item.price_cents).padStart(3, '0')
-  price.value = digits.slice(0, -2) + ',' + digits.slice(-2)
-  visible.value = item.is_visible
-  error.value = ''
-  notice.value = ''
-  await nextTick()
-  dialog.value?.showModal()
-  nameInput.value?.focus()
+function editItem(item: MenuItem) {
+  error.value = notice.value = ''
+  return openFields(item)
 }
 
 function cancelEdit() {
@@ -306,24 +236,37 @@ function saveItem() {
     const unchanged = original && original.title === input.title && (original.description ?? '') === input.description
       && original.price_cents === cents && original.is_visible === input.is_visible
       && original.display_order === display_order && original.customSection === input.customSection
-    const item = unchanged ? original : original
-      ? await api.update(original.id, { ...input, display_order })
-      : await api.add({ ...input, display_order })
+    let item: MenuItem
+    if (original) {
+      if (!unchanged || jpeg) await verifyItem(original)
+      item = unchanged ? original : await api.update(original.id, { ...input, display_order })
+    } else {
+      if (unconfirmedAdd && !window.confirm('Avez-vous vérifié que le plat ne figure pas déjà dans la carte ?')) return
+      try { item = await api.add({ ...input, display_order }) }
+      catch (cause) {
+        if (cause instanceof UnconfirmedWrite) unconfirmedAdd = true
+        throw cause
+      }
+    }
     items.value = sortItems([...(items.value ?? []).filter(existing => existing.id !== item.id), item])
+    let reloadPhoto = false
     if (jpeg) {
       // Keep the saved ID so a retry never creates a second dish.
       editingItem.value = item
       try {
-        await api.uploadPhoto(item.id, jpeg)
+        const url = await api.uploadPhoto(item.id, jpeg)
+        if (url && publishedPhoto({ ...item, photo_url: url })) {
+          items.value = items.value.map(entry => entry.id === item.id ? { ...entry, photo_url: url } : entry)
+        } else reloadPhoto = true
       } catch (cause) {
         const detail = cause instanceof Error ? cause.message : ''
-        throw new Error('Plat enregistré. Envoi de la photo non confirmé. ' + detail + ' Réessayez avec Enregistrer.')
+        throw new Error('Plat enregistré. Envoi de la photo non confirmé. ' + detail + ' Réessayez avec Enregistrer.', { cause })
       }
     }
     notice.value = `${original ? 'Modification enregistrée.' : 'Plat ajouté.'} ${item.is_visible ? 'Visible sur le site.' : 'Masqué sur le site.'}`
     dialog.value?.close()
     resetForm()
-    if (jpeg) {
+    if (reloadPhoto) {
       try { await loadMenu() }
       catch { notice.value = 'Photo envoyée. Actualisez la carte pour la voir.' }
     }
@@ -333,7 +276,8 @@ function saveItem() {
 
 function changeVisibility(item: MenuItem) {
   void run(async () => {
-    const updated = await api.setVisibility(item, !item.is_visible)
+    const latest = await verifyItem(item)
+    const updated = await api.setVisibility(latest, !item.is_visible)
     items.value = sortItems((items.value ?? []).map(existing => existing.id === updated.id ? updated : existing))
     notice.value = `« ${updated.title} » est maintenant ${updated.is_visible ? 'visible' : 'masqué'} sur le site.`
     if (previewOpen.value) await loadPreview()
@@ -342,7 +286,7 @@ function changeVisibility(item: MenuItem) {
 </script>
 <template>
 <section class="admin">
-  <div class="row"><h1>La carte</h1><button class="primary" :disabled="busy || !items || offline" @click="add">＋ Ajouter</button></div>
+  <div class="row"><h1>La carte</h1><StaffButton variant="primary" :busy="busy" :disabled="!items || offline" @click="add"><AppIcon name="plus" /> Ajouter</StaffButton></div>
   <p v-if="items">{{ items.filter(i=>i.is_visible).length }} sur {{ items.length }} visibles sur le site</p>
   <p v-if="busy" role="status">Chargement…</p>
   <p v-if="notice" class="note" role="status">{{ notice }}</p>
@@ -377,7 +321,7 @@ function changeVisibility(item: MenuItem) {
     <div class="box">
       <div v-for="item in group.entries" :key="item.id" class="row line">
         <button class="plain row grow dish" :disabled="busy || offline" :aria-label="'Modifier '+item.title" @click="editItem(item)">
-          <img v-if="publishedPhoto(item)" :src="publishedPhoto(item)" alt="">
+          <img v-if="publishedPhoto(item)" :src="publishedPhoto(item)" alt="" loading="lazy" decoding="async">
           <span v-else class="placeholder"><AppIcon name="image-plus"/></span>
           <span class="grow">{{ item.title }}<small>{{ item.description }}</small>{{ formatPrice.format(item.price_cents/100) }}</span>
         </button>
@@ -387,20 +331,14 @@ function changeVisibility(item: MenuItem) {
       </div>
     </div>
   </section>
-  <dialog ref="sectionDialog" aria-labelledby="section-title" @cancel="busy && $event.preventDefault()">
-    <div class="row"><h2 id="section-title">Nouvelle rubrique</h2>
-      <button :disabled="busy" @click="sectionDialog?.close()">Fermer</button>
-    </div>
+  <StaffDialog ref="sectionDialog" title-id="section-title" title="Nouvelle rubrique" :busy="busy">
     <form @submit.prevent="saveSection">
       <label>Nom de la rubrique<input v-model="sectionName" :maxlength="sectionNameLimit" :disabled="busy" required autofocus></label>
       <p v-if="error" role="alert">{{ error }}</p>
-      <button class="primary wide" type="submit" :disabled="busy || offline">Créer la rubrique</button>
+      <StaffButton variant="primary" wide type="submit" :busy="busy" :disabled="offline">Créer la rubrique</StaffButton>
     </form>
-  </dialog>
-  <dialog ref="dialog" aria-labelledby="dish-title" @cancel="(busy||photoBusy) && $event.preventDefault()" @close="resetForm">
-    <div class="row"><h2 id="dish-title">{{ editingItem?'Modifier le plat':'Ajouter un plat' }}</h2>
-      <button :disabled="busy||photoBusy" @click="dialog?.close()">Fermer</button>
-    </div>
+  </StaffDialog>
+  <StaffDialog ref="dialog" title-id="dish-title" :title="editingItem ? 'Modifier le plat' : 'Ajouter un plat'" :busy="busy || photoBusy" @close="resetForm">
     <form @submit.prevent="saveItem">
       <fieldset :disabled="busy || photoBusy || offline">
         <label>Nom<input ref="nameInput" v-model="title" maxlength="150" required></label>
@@ -416,42 +354,60 @@ function changeVisibility(item: MenuItem) {
         <small>Enregistrer envoie la photo recadrée et remplace la photo existante.</small>
         <p v-if="photoBusy" role="status">Préparation de la photo…</p>
         <div v-if="source" class="crop-controls">
-          <label>Zoom<input v-model.number="zoom" type="range" min="1" max="3" step=".05" @input="crop(true)"></label>
-          <label>Horizontal<input v-model.number="horizontal" type="range" min="0" max="100" @input="crop(true)"></label>
-          <label>Vertical<input v-model.number="vertical" type="range" min="0" max="100" @input="crop(true)"></label>
+          <small>Faites glisser la photo pour la cadrer ou utilisez les flèches du clavier.</small>
+          <canvas ref="previewCanvas" class="crop-frame" tabindex="0" aria-label="Recadrer la photo avec les flèches"
+            @pointerdown="startDrag" @pointermove="pan" @lostpointercapture="endDrag"
+            @keydown.left.prevent="horizontal = clamp(horizontal + 5)" @keydown.right.prevent="horizontal = clamp(horizontal - 5)"
+            @keydown.up.prevent="vertical = clamp(vertical + 5)" @keydown.down.prevent="vertical = clamp(vertical - 5)" />
+          <label>Zoom · {{ Math.round(zoom * 100) }} %<input v-model.number="zoom" type="range" min="1" max="3" step=".05"></label>
+          <div class="crop-actions">
+            <button type="button" @click="resetCrop">Réinitialiser</button>
+            <button type="button" @click="clearPhoto(); photo = editingItem && publishedPhoto(editingItem) || ''">Annuler le choix</button>
+          </div>
         </div>
-        <img v-if="photo" class="preview" :src="photo" alt="Aperçu du plat">
-        <button v-if="source" type="button" @click="clearPhoto(); photo = editingItem && publishedPhoto(editingItem) || ''">Annuler le choix de photo</button>
+        <template v-else-if="photo && editingItem">
+          <img class="preview" :src="photo" alt="Photo actuelle du plat">
+          <StaffButton variant="danger" wide type="button" @click="removePhoto(editingItem)">Supprimer la photo</StaffButton>
+        </template>
         <template v-if="editingItem && categoryOf(editingItem) && category===categoryOf(editingItem)">
           <h3>Ordre dans la rubrique</h3>
           <small>Le déplacement est enregistré immédiatement.</small>
-          <div class="row"><button type="button" :disabled="position<=0" @click="move(editingItem,-1)">↑ Monter</button>
+          <div class="row order-actions"><button type="button" :disabled="position<=0" @click="move(editingItem,-1)">↑ Monter</button>
             <span>{{ position+1 }} / {{ groupItems.length }}</span>
             <button type="button" :disabled="position<0||position>=groupItems.length-1" @click="move(editingItem,1)">↓ Descendre</button></div>
         </template>
         <p v-if="error" role="alert">{{ error }}</p>
         <p v-if="notice" role="status">{{ notice }}</p>
-        <button class="primary wide" type="submit">{{ busy?'Enregistrement…':'Enregistrer' }}</button>
-        <button v-if="editingItem" type="button" class="danger wide" @click="removeItem(editingItem)">Supprimer le plat</button>
+        <StaffButton variant="primary" wide type="submit">{{ busy?'Enregistrement…':'Enregistrer' }}</StaffButton>
+        <StaffButton v-if="editingItem" type="button" variant="danger" wide @click="removeItem(editingItem)">Supprimer le plat</StaffButton>
       </fieldset>
     </form>
-  </dialog>
+  </StaffDialog>
 </section>
 </template>
 <style scoped>
-.filters { margin:.6rem 0 }
-.filters select:first-child { flex:1.7 }
-.filters select:last-child { flex:1 }
-.menu-actions { flex-wrap:wrap }
+.admin .filters { display:grid; grid-template-columns:minmax(0,1fr) 7.5rem; margin:.6rem 0 }
+.admin .menu-actions { display:grid; grid-template-columns:auto auto auto }
+@media (max-width:379px) {
+  .admin .filters { grid-template-columns:minmax(0,1fr) }
+  .admin .menu-actions { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem }
+  .menu-actions button:first-child { grid-column:1 / -1 }
+}
 .admin .dish { padding:0; overflow-wrap:anywhere }
-.dish img,.placeholder { flex:none; width:54px; height:58px; object-fit:cover; border-radius:10px; background:#dff1e8; display:grid; place-items:center }
-.admin .toggle { font-size:.8rem }
+.dish img,.placeholder { flex:none; width:54px; height:58px; object-fit:cover; border-radius:10px; background:var(--mint); display:grid; place-items:center }
+.admin .toggle { flex:0 0 4.75em; font-size:.8rem }
 .toggle span { display:block; width:44px; padding:3px; border-radius:20px; background:#657872; margin:0 auto .25rem }
 .toggle span::before { content:''; display:block; width:19px; height:19px; background:white; border-radius:100% }
 .toggle[aria-checked=true] span { background:#13765d }
 .toggle[aria-checked=true] span::before { margin-left:auto }
-.preview { display:block; width:100%; max-height:180px; object-fit:contain; margin:1rem 0 }
-.crop-controls input[type="range"] { accent-color: var(--pine); border: none; margin: 0; padding: 0; min-height: 44px; }
+.preview { display:block; width:100%; max-height:180px; object-fit:contain; margin:1rem 0; border-radius:.4rem }
+.crop-frame { display:block; width:100%; aspect-ratio:3/2; border-radius:.65rem; margin:.6rem 0; touch-action:none; cursor:grab; }
+.crop-frame:active { cursor:grabbing; }
+.crop-controls input[type="range"] { accent-color: var(--pine); border: none; margin: 0; padding: 0; min-height: var(--control-height); }
 .crop-controls label { margin: 0; }
-.preview { border-radius: .4rem; }
+.crop-actions { display:flex; gap:.65rem; flex-wrap:wrap }
+.crop-actions button { flex:1 1 auto }
+.admin .order-actions { margin-top:.65rem; gap:.4rem }
+.order-actions span { flex:none; font-variant-numeric:tabular-nums }
+.order-actions button { padding-inline:.45rem }
 </style>

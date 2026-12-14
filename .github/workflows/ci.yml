@@ -25,7 +25,7 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - run: pnpm check
 
       - name: Build the public site and staff PWA
         env:

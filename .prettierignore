@@ -1,0 +1,9 @@
+**/node_modules/
+**/dist/
+**/public/
+apps/site/src/pictures.json
+.lighthouse/
+test-results/
+playwright-report/
+docs/
+pnpm-lock.yaml

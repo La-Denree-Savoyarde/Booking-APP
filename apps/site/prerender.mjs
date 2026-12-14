@@ -9,7 +9,7 @@ await build({
 })
 const { phone, visitingAddress, pages, origin, head, render, snapshot, brand, faq } = await import('./node_modules/.prerender/render.mjs')
 const template = await readFile('dist/index.html', 'utf8')
-const data = await snapshot()
+const data = process.env.PRERENDER_OFFLINE === '1' ? { updated: Date.now(), items: [] } : await snapshot()
 const urls = []
 async function save(path, lang, metadata, content, page) {
   const initial = page === 'home' || page === 'dishes' ? JSON.stringify({

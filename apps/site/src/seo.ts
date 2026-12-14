@@ -28,7 +28,7 @@ export const pages = {
   },
 }
 export type Page = keyof typeof pages
-export type Lang = 'fr' | 'en'
+type Lang = 'fr' | 'en'
 export const bookingCopy = {
   fr: {
     heading: 'On vous garde une table ?',

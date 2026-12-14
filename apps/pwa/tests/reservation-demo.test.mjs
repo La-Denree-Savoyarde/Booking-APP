@@ -1,9 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  createDemoReservations, decisions, isActive, meal, reservationCounts, restaurantToday,
-  shiftDay, shiftMonth, weekday,
-} from '../src/reservationDemo.ts'
+import { createDemoReservations, decisions, meal } from './reservationFixtures.ts'
+import { isActive, reservationCounts } from '../src/reservationSummary.ts'
+import { restaurantToday, shiftDay, shiftMonth, weekday } from '../../../packages/shared/dates.ts'
 
 test('la démo est peuplée selon la date du restaurant à Paris', () => {
   const today = restaurantToday(new Date('2027-01-15T23:10:00Z'))

@@ -1,83 +1,29 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-const site = 'http://127.0.0.1:5393'
-const panel = 'http://127.0.0.1:5394'
-const built = 'http://127.0.0.1:5395'
-const date = '2026-12-19'
-const fixture = async (page, options = {}) => {
-  const state = {
-    reads: [], writes: [], role:'admin', status:'confirmed', closures: [],
-    hours: Array.from({ length:7 }, (_,day_of_week) => ({ day_of_week, open_time:'12:00', close_time:'14:00' })),
-    ...options,
-  }
-  if (!state.liveClock) await page.clock.setFixedTime(new Date('2026-12-19T09:00:00Z'))
-  await page.addInitScript(() => {
-    window.turnstile = { render(_, opts) { opts.callback('fixture'); return 'id' }, remove() {} }
-    Object.defineProperty(navigator,'share',{ value:async ({ text }) => { window.shared = text } })
-  })
-  await page.context().route('**/api/v1/**', async route => {
-    const req = route.request()
-    const url = new URL(req.url())
-    const path = url.pathname.split('/api/v1')[1]
-    const send = json => route.fulfill({ json, headers: { 'access-control-allow-origin': new URL(req.headers().origin || site).origin, 'access-control-allow-credentials':'true' } })
-    if (req.method() !== 'GET') state.writes.push(path)
-    if (state.expired) return route.fulfill({ status:401, json:{} })
-    if (path === '/auth/me') return send({ role:state.role, user_id:'mock' })
-    if (path === '/schedule/status') {
-      if (state.breakHours) return route.abort()
-      return send({ weekly_hours:state.hours, upcoming_closures:state.closures })
-    }
-    if (path === '/admin/menu' && req.method() === 'POST') {
-      state.created = { ...req.postDataJSON(), id:'new' }
-      return send(state.created)
-    }
-    if (path === '/admin/menu/0/photo' || path === '/admin/menu/new/photo') {
-      if (state.failPhoto) return route.fulfill({status:500,json:{}})
-      state.upload = req
-      state.uploadId = path.split('/')[3]
-      return send({ photo_url:'/uploads/plat.jpg' })
-    }
-    if (path === '/menu' || path === '/admin/menu') {
-      if (state.breakMenu) return route.abort()
-      if (state.delay) await new Promise(resolve => setTimeout(resolve, state.delay))
-      return send({ items:Array.from({length:52},(_,i)=>({
-        id:String(i),title:'Fondue '+i, description:'Au fromage', price_cents:1700,
-        is_visible:i!==51, display_order:(i < 26 ? 104000000 : 101000000) + i,
-        photo_url:state.uploadId === String(i) ? '/uploads/plat.jpg' : state.photos && i!==50 ? '/icon-192.png?item='+i : undefined,
-      })) })
-    }
-    if (path === '/bookings') return send({ id:'test', status:state.status })
-    if (path === '/bookings/mock') return route.fulfill({status:204})
-    if (path === '/admin/schedule/hours') return send({ slots:req.postDataJSON().slots })
-    if (path === '/staff/bookings/demo') {
-      state.status = 'confirmed'
-      return send({ id:'demo',booking_date:date,status:state.status })
-    }
-    if (path === '/staff/bookings') {
-      const day = url.searchParams.get('date')
-      state.reads.push(day)
-      if (state.failDay === day) return route.abort()
-      return send({ bookings:day === date ? [{
-        id:'demo', customer_name:'Test Martin', booking_date:day, service_time:'12:00',
-        party_size:4, status:state.status, source:'website', table_label:'S03',
-      }] : [] })
-    }
-    return route.abort()
-  })
-  return state
-}
+import { site, panel, built } from './servers.mjs'
+import { date, fixture } from './fixture.mjs'
+
 async function checkAxe(page) {
   if (await page.locator('.site-header').count()) {
-    const audit = await new AxeBuilder({ page }).withRules([
-      'landmark-banner-is-top-level', 'landmark-contentinfo-is-top-level',
-      'landmark-main-is-top-level', 'landmark-no-duplicate-main', 'landmark-unique',
-      'role-img-alt', 'label-content-name-mismatch', 'color-contrast',
-    ]).analyze()
-    expect.soft(audit.violations.map(rule => [rule.id, rule.nodes.map(node => node.target)])).toEqual([])
+    const audit = await new AxeBuilder({ page })
+      .withRules([
+        'landmark-banner-is-top-level',
+        'landmark-contentinfo-is-top-level',
+        'landmark-main-is-top-level',
+        'landmark-no-duplicate-main',
+        'landmark-unique',
+        'role-img-alt',
+        'label-content-name-mismatch',
+        'color-contrast',
+      ])
+      .analyze()
+    expect.soft(audit.violations.map((rule) => [rule.id, rule.nodes.map((node) => node.target)])).toEqual([])
   }
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze()
-  const violations = results.violations.filter(v => ['serious','critical'].includes(v.impact))
-  expect.soft(violations.map(v => [v.id, v.nodes.slice(0,3).map(n => n.target)])).toEqual([])
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze()
+  const violations = results.violations.filter((v) => ['serious', 'critical'].includes(v.impact))
+  expect.soft(violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target)])).toEqual([])
 }
 test('home links to booking and the bilingual FAQ', async ({ page }) => {
   await fixture(page)
@@ -106,17 +52,17 @@ test('season, technical failure, language and advance booking', async ({ page })
   await page.goto(site)
   await expect(page.locator('.daily-hours')).toContainText('fêtes')
   await expect(page.locator('.dock .cta')).toHaveText('Réserver')
-  await expect(page.locator('.hero .cta')).toHaveAttribute('href','/reserver/')
-  await expect(page.locator('.dock .cta')).toHaveAttribute('href','/reserver/')
+  await expect(page.locator('.hero .cta')).toHaveAttribute('href', '/reserver/')
+  await expect(page.locator('.dock .cta')).toHaveAttribute('href', '/reserver/')
   await page.locator('.header-actions [hreflang]').click()
   await expect(page.locator('.daily-hours')).toContainText('holidays')
-  await expect(page.locator('.dock .cta')).toHaveAttribute('href','/en/book/')
-  await expect(page.locator('.hero .cta')).toHaveAttribute('href','/en/book/')
+  await expect(page.locator('.dock .cta')).toHaveAttribute('href', '/en/book/')
+  await expect(page.locator('.hero .cta')).toHaveAttribute('href', '/en/book/')
   await page.clock.setFixedTime(new Date('2027-01-20T09:00:00Z'))
   await page.reload()
   await expect(page.locator('.daily-hours')).toContainText('February')
   state.hours = hours
-  state.closures = [{start_date:'2027-01-01', end_date:'2027-02-03', reason:'Congés'}]
+  state.closures = [{ start_date: '2027-01-01', end_date: '2027-02-03', reason: 'Congés' }]
   await page.reload()
   await expect(page.locator('.daily-hours')).toContainText(/Feb 4|4 Feb/)
   await page.locator('.dock .cta').click()
@@ -127,15 +73,15 @@ test('season, technical failure, language and advance booking', async ({ page })
   await page.reload()
   await expect(page.getByRole('alert')).toContainText('unavailable')
   state.breakHours = false
-  await page.getByRole('button',{name:'Retry'}).click()
+  await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.locator('.guest-count')).toBeVisible()
 })
 test('50 photos, hidden and text-only dishes, lightbox and stale refresh', async ({ page }) => {
-  const state = await fixture(page, { photos:true, delay:350 })
-  await page.goto(site+'/plats/')
+  const state = await fixture(page, { photos: true, delay: 350 })
+  await page.goto(site + '/plats/')
   await expect(page.locator('.dish-photo')).toHaveCount(50)
   await expect(page.locator('.menu-section article')).toHaveCount(51)
-  await expect(page.getByText('Fondue 51',{exact:true})).toHaveCount(0)
+  await expect(page.getByText('Fondue 51', { exact: true })).toHaveCount(0)
   const photo = page.locator('.dish-photo').first()
   await photo.press('Enter')
   await expect(page.getByRole('dialog')).toBeVisible()
@@ -149,95 +95,218 @@ test('50 photos, hidden and text-only dishes, lightbox and stale refresh', async
   await expect(page.getByRole('alert')).toContainText('Dernière mise à jour')
   await expect(page.locator('.dish-photo')).toHaveCount(50)
 })
-for (const status of ['confirmed','pending']) test('four steps, correction, receipt and cancel · '+status, async ({ page }) => {
-  await fixture(page,{status})
-  await page.goto(site+'/en/book/')
-  const submit = page.locator('form button:not([type])').last()
-  async function choose() {
+for (const status of ['confirmed', 'pending'])
+  test('four steps, correction, receipt and cancel · ' + status, async ({ page }) => {
+    await fixture(page, { status })
+    await page.goto(site + '/en/book/')
+    const submit = page.locator('form button:not([type])').last()
+    async function choose() {
+      await submit.click()
+      const buttons = page.locator('.calendar-grid button:enabled')
+      await buttons.first().press('ArrowRight')
+      await expect(buttons.nth(1)).toBeFocused()
+      await buttons.first().click()
+      await submit.click()
+    }
+    await choose()
+    await page.locator('[autocomplete=name]').fill('Test Martin')
+    await page.locator('[type=email]').fill('demo@example.test')
+    await page.locator('.booking-summary button').first().click()
+    await choose()
+    await expect(page.locator('[autocomplete=name]')).toHaveValue('Test Martin')
     await submit.click()
-    const buttons = page.locator('.calendar-grid button:enabled')
-    await buttons.first().press('ArrowRight')
-    await expect(buttons.nth(1)).toBeFocused()
-    await buttons.first().click()
-    await submit.click()
-  }
-  await choose()
-  await page.locator('[autocomplete=name]').fill('Test Martin')
-  await page.locator('[type=email]').fill('demo@example.test')
-  await page.locator('.booking-summary button').first().click()
-  await choose()
-  await expect(page.locator('[autocomplete=name]')).toHaveValue('Test Martin')
+    await expect(page.locator('.receipt h1')).toHaveText(
+      status === 'confirmed' ? 'Table confirmed' : 'Request received',
+    )
+    if (status === 'confirmed') {
+      await page.getByRole('button', { name: 'Share details' }).click()
+      expect(await page.evaluate(() => window.shared)).not.toMatch(/Martin|example.test/)
+      expect(decodeURIComponent(await page.locator('[download]').getAttribute('href'))).toContain(
+        'DTSTART:20261219T110000Z',
+      )
+    } else await expect(page.locator('[download]')).toHaveCount(0)
+    await page.goto(site + '/cancel/mock')
+    await page.getByRole('button', { name: 'Confirmer l’annulation' }).click()
+    await expect(page.getByRole('status')).toContainText('annulée')
+  })
+test('an expired sitting needs an explicit new choice when the tab resumes', async ({ page }) => {
+  const state = await fixture(page, { services: { 6: ['12:00', '13:30'] } })
+  await page.goto(site + '/reserver/')
+  const submit = page.locator('form button:not([type])')
   await submit.click()
-  await expect(page.locator('.receipt h1')).toHaveText(status==='confirmed'?'Table confirmed':'Request received')
-  if (status==='confirmed') {
-    await page.getByRole('button',{name:'Share details'}).click()
-    expect(await page.evaluate(()=>window.shared)).not.toMatch(/Martin|example.test/)
-    expect(decodeURIComponent(await page.locator('[download]').getAttribute('href'))).toContain('DTSTART:20261219T110000Z')
-  } else await expect(page.locator('[download]')).toHaveCount(0)
-  await page.goto(site+'/cancel/mock')
-  await page.getByRole('button',{name:'Confirmer l’annulation'}).click()
-  await expect(page.getByRole('status')).toContainText('annulée')
+  await page.locator('.calendar-grid button:enabled').first().click()
+  await submit.click()
+  await page.locator('[autocomplete=name]').fill('Test Martin')
+  await page.clock.setFixedTime(new Date('2026-12-19T11:01:00Z'))
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByRole('alert')).toContainText('passé')
+  await expect(page.getByRole('radio')).not.toBeChecked()
+  await expect(submit).toBeDisabled()
+  await page.getByRole('radio').check()
+  await submit.click()
+  await expect(page.locator('[autocomplete=name]')).toHaveValue('Test Martin')
+  expect(state.writes).toEqual([])
 })
-test('calendar caching, service focus, partial network failure and session expiry', async ({page}) => {
-  const state = await fixture(page,{failDay:'2026-12-18'})
+
+test('service reads the day on every minute even with a warm cache', async ({ page }) => {
+  const state = await fixture(page, { liveClock: true })
+  await page.clock.install({ time: new Date('2026-12-19T09:00:15Z') })
+  await page.goto(panel)
+  await page.locator('.booking-list').waitFor()
+  await page.locator('.service-entry').click()
+  await page.locator('.service-list').waitFor()
+  for (const count of [2, 3]) {
+    await page.clock.fastForward(count === 2 ? 46000 : 60000)
+    await expect.poll(() => state.reads.filter((day) => day === date).length).toBe(count)
+    await expect(page.locator('.sync button')).toBeEnabled()
+  }
+})
+
+test('calendar caching, service focus, partial network failure and session expiry', async ({ page }) => {
+  const state = await fixture(page, { failDay: '2026-12-18' })
   await page.goto(panel)
   await expect(page.locator('.booking-list')).toContainText('Martin')
   await expect(page.getByRole('alert')).toContainText('incomplet')
   expect(state.reads[0]).toBe(date)
   await page.locator('.view-choice').click()
-  await expect.poll(()=>new Set(state.reads).size).toBe(31)
+  await expect.poll(() => new Set(state.reads).size).toBe(31)
+  await expect(page.locator('.month [data-day]')).toHaveCount(31)
+  await expect(page.locator('.month .selected')).toHaveAccessibleName(/19 décembre 2026 · Réservations/)
+  await expect(page.locator('.month .selected .dot')).toBeVisible()
   await page.locator('.service-entry').click()
   await expect(page.locator('.daily-service h1')).toBeFocused()
-  expect(state.reads.filter(d=>d===date)).toHaveLength(1)
+  expect(state.reads.filter((d) => d === date)).toHaveLength(1)
   await page.getByRole('searchbox').fill('s03')
   await expect(page.locator('.service-list')).toContainText('Martin')
   await page.context().setOffline(true)
   await expect(page.locator('.connection')).toContainText('Hors connexion')
   await expect(page.locator('.service-list')).toContainText('Martin')
   await page.context().setOffline(false)
-  await expect.poll(()=>state.reads.filter(d=>d===date).length).toBeGreaterThan(1)
-  await page.getByRole('button',{name:'Calendrier'}).click()
+  await expect.poll(() => state.reads.filter((d) => d === date).length).toBeGreaterThan(1)
+  await page.getByRole('button', { name: 'Calendrier' }).click()
   await expect(page.locator('.service-entry')).toBeFocused()
-  await expect(page.getByRole('button',{name:'Actualiser',exact:true})).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Actualiser', exact: true })).toBeEnabled()
   state.expired = true
-  await page.getByRole('button',{name:'Actualiser',exact:true}).click({timeout:8000})
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click({ timeout: 8000 })
   await expect(page.locator('h1')).toHaveText('Connexion')
   await expect(page.getByText(/Martin/)).toHaveCount(0)
 })
-test('employee cannot edit menu or hours', async ({page}) => {
-  await fixture(page,{role:'employee'})
-  await page.goto(panel+'/#/carte')
+test('employee cannot edit menu or hours', async ({ page }) => {
+  await fixture(page, { role: 'employee' })
+  await page.goto(panel + '/#/carte')
   await expect(page.locator('.service-entry')).toBeVisible()
   await expect(page.locator('.service-nav')).not.toContainText('Carte')
-  await page.getByRole('link',{name:'Horaires'}).click()
+  await page.getByRole('link', { name: 'Horaires' }).click()
   await expect(page.locator('h1')).toHaveText('Mes horaires')
-  await expect(page.getByRole('button',{name:/Modifier/})).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Modifier/ })).toHaveCount(0)
 })
-test('admin retries a failed photo upload without duplicating the dish', async ({page}) => {
-  const state = await fixture(page,{failPhoto:true})
-  await page.goto(panel+'/#/carte')
-  await page.getByRole('button',{name:/Ajouter$/}).first().click()
+test('a stale menu edit cannot overwrite a newer price', async ({ page }) => {
+  const state = await fixture(page)
+  await page.goto(panel + '/#/carte')
+  await page.getByRole('button', { name: 'Modifier Fondue 0', exact: true }).click()
+  await page.getByLabel('Nom', { exact: true }).fill('Nouvelle fondue')
+  state.price = 1900
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('a changé')
+  expect(state.writes).toEqual([])
+})
+
+test('a lost receipt does not cause an automatic or accidental duplicate', async ({ page }) => {
+  const state = await fixture(page, { lostReceipt: true })
+  await page.goto(site + '/reserver/')
+  const submit = page.locator('form button:not([type])')
+  await submit.click()
+  await page.locator('.calendar-grid button:enabled').first().click()
+  await submit.click()
+  await page.locator('[autocomplete=name]').fill('Test Martin')
+  await page.locator('[type=email]').fill('demo@example.test')
+  await submit.click()
+  await expect(page.getByRole('alert')).toContainText('Envoi non confirmé')
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await submit.click()
+  expect(state.writes).toEqual(['/bookings'])
+  state.lostReceipt = false
+  page.once('dialog', (dialog) => dialog.accept())
+  await submit.click()
+  await expect(page.locator('.receipt')).toBeVisible()
+  expect(state.writes).toEqual(['/bookings', '/bookings'])
+})
+
+test('admin removes only the photo after confirmation and can retry', async ({ page }) => {
+  const state = await fixture(page, { uploadId: '0', failPhoto: true })
+  await page.route('**/uploads/plat.jpg', (route) => route.fulfill({ path: 'apps/site/public/icon-512.png' }))
+  await page.goto(panel + '/#/carte')
+  const dish = page.getByRole('button', { name: 'Modifier Fondue 0', exact: true })
+  await dish.click()
+  const remove = page.getByRole('button', { name: 'Supprimer la photo' })
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await remove.click()
+  expect(state.writes).toEqual([])
+  page.once('dialog', (dialog) => dialog.accept())
+  await remove.click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+  await expect(page.locator('dialog img.preview')).toBeVisible()
+  state.failPhoto = false
+  page.once('dialog', (dialog) => dialog.accept())
+  await remove.click()
+  await expect(remove).toHaveCount(0)
+  expect(state.writes).toEqual(['/admin/menu/0/photo', '/admin/menu/0/photo'])
+  await page.reload()
+  await expect(dish).toBeVisible()
+  await expect(dish.locator('img')).toHaveCount(0)
+})
+test('admin retries a failed photo upload without duplicating the dish', async ({ page }) => {
+  const state = await fixture(page, { failPhoto: true })
+  await page.route('**/uploads/plat.jpg', (route) => route.fulfill({ path: 'apps/site/public/icon-512.png' }))
+  await page.goto(panel + '/#/carte')
+  await page
+    .getByRole('button', { name: /Ajouter$/ })
+    .first()
+    .click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Nom').fill('Test')
-  await dialog.locator('select').selectOption({index:1})
+  await dialog.locator('select').selectOption({ index: 1 })
   await dialog.getByLabel('Prix').fill('10')
   await dialog.locator('input[capture]').setInputFiles('apps/site/public/icon-512.png')
-  const save = dialog.getByRole('button',{name:'Enregistrer'})
+  const save = dialog.getByRole('button', { name: 'Enregistrer' })
   await save.click()
   await expect(dialog.getByRole('alert')).toContainText('Envoi de la photo non confirmé')
   state.failPhoto = false
   await save.click()
   await expect(dialog).toBeHidden()
-  expect(state.writes).toEqual(['/admin/menu','/admin/menu/new/photo','/admin/menu/new/photo'])
+  expect(state.writes).toEqual(['/admin/menu', '/admin/menu/new/photo', '/admin/menu/new/photo'])
 })
-test('admin crops and uploads a dish photo and reviews published hours', async ({page}) => {
+test('large camera photos keep the 3:2 crop and release the preview on cancel', async ({ page }) => {
+  await fixture(page)
+  await page.goto(panel + '/#/carte')
+  await page.getByRole('button', { name: 'Modifier Fondue 0', exact: true }).click()
+  const picture = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 4032
+    canvas.height = 3024
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#105949'
+    ctx.fillRect(0, 0, 4032, 3024)
+    return canvas.toDataURL('image/jpeg').split(',')[1]
+  })
+  await page
+    .locator('input[capture]')
+    .setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(picture, 'base64') })
+  const frame = page.locator('dialog canvas')
+  await expect(frame).toHaveAttribute('width', '900')
+  await expect(frame).toHaveAttribute('height', '600')
+  await page.getByRole('button', { name: 'Annuler le choix' }).click()
+  await expect(frame).toHaveCount(0)
+})
+
+test('admin crops and uploads a dish photo and reviews published hours', async ({ page }) => {
   const state = await fixture(page)
-  await page.route('**/uploads/plat.jpg', async route => {
+  await page.route('**/uploads/plat.jpg', async (route) => {
     if (!state.image) {
       const data = await page.evaluate(() => window.uploadedPhoto)
       state.image = Buffer.from(data.split(',')[1], 'base64')
     }
-    await route.fulfill({contentType:'image/jpeg', body:state.image})
+    await route.fulfill({ contentType: 'image/jpeg', body: state.image })
   })
   // WebKit omits file bytes from intercepted multipart requests. Read the
   // browser's serialized request before Playwright intercepts it.
@@ -247,7 +316,7 @@ test('admin crops and uploads a dish photo and reviews published hours', async (
       if (options?.body instanceof FormData && String(url).endsWith('/photo')) {
         const request = new Request(url, options)
         const photo = (await request.clone().formData()).get('photo')
-        window.uploadedPhoto = await new Promise(resolve => {
+        window.uploadedPhoto = await new Promise((resolve) => {
           const reader = new FileReader()
           reader.onload = () => resolve(reader.result)
           reader.readAsDataURL(photo)
@@ -257,15 +326,24 @@ test('admin crops and uploads a dish photo and reviews published hours', async (
       return send(url, options)
     }
   })
-  await page.goto(panel+'/#/carte')
-  await page.getByRole('button',{name:'Modifier Fondue 0',exact:true}).click()
+  await page.goto(panel + '/#/carte')
+  await page.getByRole('button', { name: 'Modifier Fondue 0', exact: true }).click()
   await page.locator('input[type=file]:not([capture])').setInputFiles('apps/site/public/icon-512.png')
   await page.getByLabel('Zoom').fill('1.5')
-  await expect(page.locator('dialog .preview')).toHaveAttribute('src',/^data:image\/jpeg/)
-  await page.getByRole('button',{name:'Enregistrer',exact:true}).click()
-  await page.getByRole('button',{name:'Aperçu public'}).click()
+  const frame = page.locator('dialog canvas')
+  const pixels = () => frame.evaluate((canvas) => canvas.toDataURL())
+  const before = await pixels()
+  const box = await frame.boundingBox()
+  await page.mouse.move(box.x + 40, box.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 80, box.y + 80)
+  await page.mouse.up()
+  await expect.poll(pixels).not.toEqual(before)
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  await page.getByRole('button', { name: 'Aperçu public' }).click()
   await expect(page.locator('section.note img')).toHaveCount(1)
   expect(state.writes).toEqual(['/admin/menu/0/photo'])
+  expect(state.menuReads).toBe(2) // Initial read and preflight. No reload after upload.
   expect(state.upload.method()).toBe('POST')
   expect(state.upload.headers()['content-type']).toMatch(/^multipart\/form-data; boundary=/)
   const data = await page.evaluate(() => window.uploadedPhoto)
@@ -274,64 +352,161 @@ test('admin crops and uploads a dish photo and reviews published hours', async (
   await page.reload()
   const image = page.locator('.admin img[src$="/uploads/plat.jpg"]').first()
   await expect(image).toBeVisible()
-  await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(0)
-  await page.getByRole('link',{name:'Horaires'}).click()
-  await page.getByRole('button',{name:/Vendredi.*Modifier/}).click()
+  await expect.poll(() => image.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
+  await page.getByRole('link', { name: 'Horaires' }).click()
+  await page.getByRole('button', { name: /Vendredi.*Modifier/ }).click()
   await page.locator('input[type=time]').last().fill('15:00')
   await expect(page.locator('dialog .note')).toContainText('15:00')
-  await page.getByRole('button',{name:'Publier ces horaires'}).click()
+  await page.getByRole('button', { name: 'Publier ces horaires' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(state.writes).toEqual(['/admin/menu/0/photo','/admin/schedule/hours'])
+  expect(state.writes).toEqual(['/admin/menu/0/photo', '/admin/schedule/hours'])
 })
-test('responsive layouts and axe', async ({page}) => {
+test('responsive layouts and axe', async ({ page }) => {
   test.setTimeout(100000)
   const errors = []
-  page.on('pageerror', error => errors.push(error.message))
-  page.on('console', msg => { if (/hydration/i.test(msg.text())) errors.push(msg.text()) })
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (msg) => {
+    if (/hydration/i.test(msg.text())) errors.push(msg.text())
+  })
   await fixture(page)
-  for (const [url, target] of [[built,'[data-v-app] .daily-hours'],[built+'/faq/','.faq-page details'],[built+'/en/faq/','.faq-page details'],[built+'/plats/','[data-v-app] .menu-section'],[built+'/reserver/','.guest-count'],[panel,'.service-entry']]) {
+  for (const [url, target] of [
+    [built, '[data-v-app] .daily-hours'],
+    [built + '/faq/', '.faq-page details'],
+    [built + '/en/faq/', '.faq-page details'],
+    [built + '/plats/', '[data-v-app] .menu-section'],
+    [built + '/reserver/', '.guest-count'],
+    [panel, '.service-entry'],
+  ]) {
     await page.goto(url)
     await page.locator(target).first().waitFor()
-    for (const [width,height] of [[320,568],[360,800],[390,844],[393,852],[412,915],[440,956],[844,390],[768,1024],[1024,768],[1366,768],[1440,900],[1920,1080]]) {
-      await page.setViewportSize({width,height})
-      expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth), url+' at '+width).toBeLessThanOrEqual(width+1)
+    for (const [width, height] of [
+      [320, 568],
+      [360, 800],
+      [390, 844],
+      [393, 852],
+      [412, 915],
+      [440, 956],
+      [844, 390],
+      [768, 1024],
+      [1024, 768],
+      [1366, 768],
+      [1440, 900],
+      [1920, 1080],
+    ]) {
+      await page.setViewportSize({ width, height })
+      expect
+        .soft(await page.evaluate(() => document.documentElement.scrollWidth), url + ' at ' + width)
+        .toBeLessThanOrEqual(width + 1)
     }
-    await page.setViewportSize({width:390,height:844})
+    await page.setViewportSize({ width: 390, height: 844 })
     if (test.info().project.name === 'chromium') await checkAxe(page)
-    const style = await page.addStyleTag({content:'html { font-size:200% !important }'})
-    expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth),url+' zoom').toBeLessThanOrEqual(391)
-    await style.evaluate(el=>el.remove())
+    const style = await page.addStyleTag({ content: 'html { font-size:200% !important }' })
+    expect
+      .soft(await page.evaluate(() => document.documentElement.scrollWidth), url + ' zoom')
+      .toBeLessThanOrEqual(391)
+    await style.evaluate((el) => el.remove())
   }
   expect(errors).toEqual([])
 })
-test('navigation and account menus can be closed with Escape',async ({page})=>{
+test('staff actions stay aligned and labels fit on narrow screens', async ({ page }) => {
   await fixture(page)
-  for (const [url, selector] of [[site,'.site-menu'],[panel,'.account']]) {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto(panel)
+  const refresh = page.getByRole('button', { name: 'Actualiser', exact: true })
+  const add = page.getByRole('button', { name: 'Ajouter', exact: true })
+  await expect(refresh).toBeEnabled()
+  const centerY = async (locator) => {
+    const box = await locator.boundingBox()
+    return box.y + box.height / 2
+  }
+  const singleLine = async (locator) => {
+    const lines = await locator.evaluate((el) => {
+      const range = document.createRange()
+      const label = [...el.childNodes].find(
+        (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim(),
+      )
+      range.selectNodeContents(label ?? el)
+      return range.getClientRects().length
+    })
+    expect(lines).toBe(1)
+  }
+  await singleLine(page.locator('.booking-view h1'))
+  await singleLine(add)
+  expect(await centerY(add)).toBeCloseTo(await centerY(refresh), 0)
+  await add.click()
+  const close = page.getByRole('button', { name: 'Fermer', exact: true })
+  await singleLine(close)
+  const submit = page.getByRole('button', { name: 'Ajouter et confirmer' })
+  await expect(submit).toBeDisabled()
+  await expect(submit).toHaveCSS('background-color', 'rgb(16, 89, 73)')
+  await expect(close).toHaveCSS('min-height', '44px')
+  await close.click()
+  await page.getByRole('link', { name: 'Horaires' }).click()
+  await page.getByRole('button', { name: /Vendredi.*Modifier/ }).click()
+  await page.getByRole('button', { name: /Ajouter un autre service/ }).click()
+  const remove = page.getByRole('button', { name: 'Retirer le service 1' })
+  expect(await centerY(remove)).toBeCloseTo(await centerY(page.locator('input[type=time]').first()), 0)
+  await close.click()
+  await page.getByRole('button', { name: /Fermer pour un jour/ }).click()
+  await singleLine(close)
+})
+
+test('booking controls are centered and recovery actions have space between them', async ({ page }) => {
+  const state = await fixture(page)
+  await page.goto(site + '/reserver/')
+  const guests = page.locator('.guest-count')
+  for (const width of [320, 390, 1024]) {
+    await page.setViewportSize({ width, height: 800 })
+    const minus = await guests.locator('button').first().boundingBox()
+    const plus = await guests.locator('button').last().boundingBox()
+    const next = await page.locator('form button:not([type])').boundingBox()
+    expect(minus.x).toBeCloseTo(next.x, 0)
+    expect(plus.x + plus.width).toBeCloseTo(next.x + next.width, 0)
+    expect(plus.y).toBeCloseTo(minus.y, 0)
+  }
+  state.breakHours = true
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.reload()
+  const retry = await page.getByRole('button', { name: 'Réessayer' }).boundingBox()
+  const menu = await page.getByRole('link', { name: 'Consulter la carte' }).boundingBox()
+  expect(Math.max(menu.x - retry.x - retry.width, menu.y - retry.y - retry.height)).toBeGreaterThanOrEqual(8)
+})
+
+test('navigation and account menus can be closed with Escape', async ({ page }) => {
+  await fixture(page)
+  for (const [url, selector] of [
+    [site, '.site-menu'],
+    [panel, '.account'],
+  ]) {
     await page.goto(url)
-    const trigger = page.locator(selector+' summary')
+    const trigger = page.locator(selector + ' summary')
     await trigger.press('Enter')
-    await expect(page.locator(selector+' div').first()).toBeVisible()
+    await expect(page.locator(selector + ' div').first()).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.locator(selector+' div').first()).not.toBeVisible()
+    await expect(page.locator(selector + ' div').first()).not.toBeVisible()
     await expect(trigger).toBeFocused()
   }
 })
-test.describe('installed app',()=>{
-  test.use({ serviceWorkers:'allow' })
-  test('static shell starts offline, with no private API entries',async ({page,browserName})=>{
-    test.skip(browserName!=='chromium','Service worker inspection uses Chromium')
+test.describe('installed app', () => {
+  test.use({ serviceWorkers: 'allow' })
+  test('static shell starts offline, with no private API entries', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Service worker inspection uses Chromium')
     await fixture(page)
     await page.goto(panel)
     await page.locator('.service-entry').waitFor()
-    await page.evaluate(async()=>{ await navigator.serviceWorker.ready })
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready
+    })
     await page.reload()
     await page.locator('.service-entry').waitFor()
-    const keys = await page.evaluate(async()=>{
-      const entries = await Promise.all((await caches.keys()).map(async key=>(await caches.open(key)).keys()))
-      return entries.flat().map(r=>r.url)
+    const keys = await page.evaluate(async () => {
+      const entries = await Promise.all(
+        (await caches.keys()).map(async (key) => (await caches.open(key)).keys()),
+      )
+      return entries.flat().map((r) => r.url)
     })
-    expect(keys.some(url=>url.includes('index.html'))).toBeTruthy()
-    expect(keys.some(url=>url.includes('/api/'))).toBeFalsy()
+    expect(keys.some((url) => url.includes('index.html'))).toBeTruthy()
+    expect(keys.some((url) => url.includes('/api/'))).toBeFalsy()
     await page.context().setOffline(true)
     await page.reload()
     await expect(page.locator('.connection')).toContainText('Hors connexion')
@@ -340,38 +515,67 @@ test.describe('installed app',()=>{
     await expect(page.locator('.service-entry')).toBeVisible()
   })
 })
-test('service releases wake lock and rolls over at Paris midnight', async ({page})=>{
-  const state = await fixture(page,{liveClock:true})
-  await page.clock.install({time:new Date('2026-12-19T22:59:25Z')})
-  await page.addInitScript(()=>{
-    window.locksHeld=0
-    Object.defineProperty(navigator,'wakeLock',{value:{async request(){
-      const sentinel=new EventTarget()
-      window.locksHeld++
-      sentinel.release=async()=>{window.locksHeld--; sentinel.released=true; sentinel.dispatchEvent(new Event('release'))}
-      return sentinel
-    }}})
+test('service releases wake lock and rolls over at Paris midnight', async ({ page }) => {
+  const state = await fixture(page, { liveClock: true })
+  await page.clock.install({ time: new Date('2026-12-19T22:59:25Z') })
+  await page.addInitScript(() => {
+    window.locksHeld = 0
+    Object.defineProperty(navigator, 'wakeLock', {
+      value: {
+        async request() {
+          const sentinel = new EventTarget()
+          window.locksHeld++
+          sentinel.release = async () => {
+            window.locksHeld--
+            sentinel.released = true
+            sentinel.dispatchEvent(new Event('release'))
+          }
+          return sentinel
+        },
+      },
+    })
   })
   await page.goto(panel)
   await page.locator('.service-entry').click()
   await page.getByLabel('Garder l’écran allumé').check()
-  await expect.poll(()=>page.evaluate(()=>window.locksHeld)).toBe(1)
+  await expect.poll(() => page.evaluate(() => window.locksHeld)).toBe(1)
   await expect(page.locator('.service-list')).toContainText('Martin')
   state.reads.length = 0
   await page.clock.fastForward(42000)
   await expect(page.locator('.service-card p')).toContainText('20 décembre')
   await expect(page.locator('.service-list')).toHaveCount(0)
-  await page.getByRole('button',{name:'Calendrier'}).click()
-  await expect.poll(()=>page.evaluate(()=>window.locksHeld)).toBe(0)
+  await page.getByRole('button', { name: 'Calendrier' }).click()
+  await expect.poll(() => page.evaluate(() => window.locksHeld)).toBe(0)
 })
-test('only the saved day is reloaded after confirming a reservation', async ({page})=>{
-  const state = await fixture(page,{status:'pending'})
+test('only the saved day is reloaded after confirming a reservation', async ({ page }) => {
+  const state = await fixture(page, { status: 'pending' })
   await page.goto(panel)
   await expect(page.locator('.booking-list')).toContainText('Martin')
-  await expect(page.getByRole('button',{name:'Actualiser',exact:true})).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Actualiser', exact: true })).toBeEnabled()
   state.reads.length = 0
   await page.locator('.booking-list button').click()
-  await page.getByRole('button',{name:'Confirmer',exact:true}).click()
+  await page.getByRole('button', { name: 'Confirmer', exact: true }).click()
   await expect(page.locator('.booking-list')).toContainText('Confirm')
   expect(state.reads).toEqual([date])
+})
+
+test('the staff session requires the correct second factor and clears on logout', async ({ page }) => {
+  const state = await fixture(page, { expired: true, mfa: true })
+  await page.goto(panel)
+  await page.getByLabel('Identifiant').fill('demo')
+  await page.getByLabel('Mot de passe').fill('example')
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+  const code = page.getByLabel('Code de vérification')
+  await code.fill('000000')
+  await page.getByRole('button', { name: 'Vérifier le code' }).click()
+  await expect(page.getByRole('alert')).toContainText('incorrect')
+  expect(state.reads).toHaveLength(0)
+  await code.fill('123456')
+  await page.getByRole('button', { name: 'Vérifier le code' }).click()
+  await expect(page.locator('.booking-list')).toContainText('Martin')
+  await page.locator('.account summary').click()
+  await page.getByRole('button', { name: 'Se déconnecter' }).click()
+  await expect(page.getByLabel('Identifiant')).toBeVisible()
+  await expect(page.getByText(/Martin/)).toHaveCount(0)
+  expect(state.expired).toBe(true)
 })

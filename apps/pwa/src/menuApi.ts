@@ -1,22 +1,33 @@
-import { request, ApiError } from './bookingApi'
+import { request, ApiError, UnconfirmedWrite } from './bookingApi'
 import { isMenuItem, parseMenu, listPublicMenu, type MenuItemInput, type MenuItem } from '../../../packages/shared/menuApi'
 import { customSectionKey } from '../../../packages/shared/menuOrder'
 import { readMenuSection, sectionRecordInput, sectionRecordName, writeMenuSection } from '../../../packages/shared/menuSections'
-export type { MenuItemInput, MenuItem } from '../../../packages/shared/menuApi'
+export type { MenuItem } from '../../../packages/shared/menuApi'
+
+export function checkMenuItem(original: MenuItem, items: MenuItem[]) {
+  const current = items.find(item => item.id === original.id)
+  if (!current || current.title !== original.title || current.price_cents !== original.price_cents ||
+    current.is_visible !== original.is_visible || current.display_order !== original.display_order ||
+    current.customSection !== original.customSection || (current.description ?? '') !== (original.description ?? '') ||
+    (current.photo_url ?? '') !== (original.photo_url ?? '')) {
+    throw new Error('Ce plat a changé depuis l’ouverture de la fiche. Vérifiez la carte actualisée avant de continuer.')
+  }
+  return current
+}
 
 export function createMenuApi() {
   async function menuRequest(path = '', method = 'GET', item?: MenuItemInput) {
     try {
       return await request<unknown>('/admin/menu' + path, method, item)
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 400) throw new Error('Le serveur a refusé les données du plat.')
+      if (cause instanceof ApiError && cause.status === 400) throw new Error('Le serveur a refusé les données du plat.', { cause })
       throw cause
     }
   }
 
   async function write(path: string, method: string, item: MenuItemInput) {
     const result = await menuRequest(path, method, writeMenuSection(item))
-    if (!isMenuItem(result)) throw new Error('Réponse du serveur inattendue. Actualisez la carte avant de réessayer.')
+    if (!isMenuItem(result)) throw new UnconfirmedWrite()
     return readMenuSection(result)
   }
 
@@ -53,10 +64,12 @@ export function createMenuApi() {
         throw new Error('La rubrique n’a pas pu être confirmée. Actualisez la carte avant de réessayer.')
       }
     },
+    removePhoto: (id: string) => request('/admin/menu/' + encodeURIComponent(id) + '/photo', 'DELETE'),
     async uploadPhoto(id: string, photo: Blob) {
       const form = new FormData()
       form.append('photo', photo, 'plat.jpg')
-      await request('/admin/menu/' + encodeURIComponent(id) + '/photo', 'POST', form)
+      const result = await request<{ photo_url?: string } | undefined>('/admin/menu/' + encodeURIComponent(id) + '/photo', 'POST', form)
+      return typeof result?.photo_url === 'string' ? result.photo_url : undefined
     },
     update,
     remove: (id: string) => menuRequest('/' + encodeURIComponent(id), 'DELETE'),

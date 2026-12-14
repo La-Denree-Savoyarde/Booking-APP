@@ -4,7 +4,8 @@ import ManualReservationForm from './ManualReservationForm.vue'
 import { ApiError, NetworkError } from '../../../../packages/shared/api'
 import type { Booking } from '../reservations'
 import type { DayCache } from '../dayCache'
-import { formatDay, restaurantToday, statusLabels } from '../reservationDemo'
+import { formatDay, restaurantToday } from '../../../../packages/shared/dates'
+import { statusLabels } from '../reservationSummary'
 
 const props = defineProps<{ readOnly: boolean; cache: DayCache }>()
 const heading = ref<HTMLElement>()
@@ -104,27 +105,29 @@ async function syncWake() {
     wakeError.value = 'Le téléphone ne permet pas de garder l’écran allumé actuellement.'
   }
 }
-function resume() {
-  window.clearInterval(timer)
+function resume(force = true) {
+  window.clearTimeout(timer)
   void syncWake()
   if (document.hidden) { revision++; return }
-  void refresh()
-  timer = window.setTimeout(resume, 60000 - Date.now() % 60000)
+  // A read that finished just after the previous minute is still cached.
+  void refresh(force)
+  timer = window.setTimeout(() => resume(), 60000 - Date.now() % 60000)
 }
+function syncVisibility() { resume() }
 onMounted(() => {
   window.scrollTo(0, 0)
   heading.value?.focus({ preventScroll: true })
-  document.addEventListener('visibilitychange', resume)
+  document.addEventListener('visibilitychange', syncVisibility)
   window.addEventListener('online', reconnect)
-  window.addEventListener('offline', resume)
-  resume()
+  window.addEventListener('offline', syncVisibility)
+  resume(false)
 })
 onBeforeUnmount(() => {
-  window.clearInterval(timer)
+  window.clearTimeout(timer)
   revision++
-  document.removeEventListener('visibilitychange', resume)
+  document.removeEventListener('visibilitychange', syncVisibility)
   window.removeEventListener('online', reconnect)
-  window.removeEventListener('offline', resume)
+  window.removeEventListener('offline', syncVisibility)
   keepAwake.value = false
   void syncWake()
 })
@@ -171,31 +174,32 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .daily-service header, .sync, .service-list button { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
-.daily-service header { flex-wrap: wrap; margin-bottom: 1rem; }
-button { min-height: 44px; padding: .5rem .8rem; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: .75rem; font: inherit; }
+.daily-service header { flex-wrap: wrap; margin-bottom: .75rem; }
+button { min-height: var(--control-height); padding: .5rem .8rem; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: .75rem; font: inherit; }
 .service-card { padding: .85rem 1rem; border-radius: .65rem; background: #103e36; color: #fffaf2; }
 .service-card p { margin: 0 0 .3rem; color: #e9cea4; text-transform: capitalize; }
 .daily-service h2 { margin: 1.1rem 0 .55rem; font-size: 1.15rem; }
 .service-card h2 { margin: 0; font: 1.2rem Georgia, serif; }
-.next-time { display: block; font: clamp(3rem, 14vw, 5rem)/1.05 Georgia, serif; margin-block: .3rem 1rem; }
+.next-time { display: block; font: 1.9rem/1.1 Georgia, serif; margin: .2rem 0; }
 .totals { display: grid; gap: .55rem; border-top: 1px solid #ffffff45; padding-top: .55rem; }
 .totals b { font-size: 1.25rem; }
 .sync { margin-top: 1rem; }
-.sync span, .service-list small { display: block; font-size: .88rem; }
-.wake { display: inline-flex; gap: .5rem; align-items: center; min-height: 44px; }
+.sync button { flex: none; }
+.sync span { display: block; font-size: .88rem; }
+.wake { display: inline-flex; gap: .5rem; align-items: center; min-height: var(--control-height); }
 .wake input { width: 1.1rem; height: 1.1rem; accent-color: var(--pine); }
 .search { display: grid; gap: .4rem; margin-top: .8rem; font-weight: 600; }
-.search input { min-height: 44px; width: 100%; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--paper); color: var(--ink); font: inherit; font-weight: 400; }
+.search input { min-height: var(--control-height); width: 100%; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--paper); color: var(--ink); font: inherit; font-weight: 400; }
 .service-list { border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; }
 .service-list button { text-align: left; width: 100%; padding: .9rem; border: 0; border-radius: 0; overflow-wrap: anywhere; }
 .service-list button + button { border-top: 1px solid var(--line); }
-.service-list small { margin-top: .25rem; color: var(--soft); }
+.service-list small { display: block; margin-top: .25rem; color: var(--soft); font-size: 1rem; font-weight: 600; }
 .status { background: var(--mint); border-radius: .6rem; padding: .35rem .55rem; font-size: .82rem; }
 .pending { background: var(--amber); }
 .daily-service { container-type: inline-size; }
-.daily-service header { margin-bottom: .5rem; }
-.service-card .next-time { font-size: 1.9rem; line-height: 1.1; margin: .2rem 0; }
-.service-list small { font-size: 1rem; font-weight: 600; }
+@container (max-width: 320px) {
+  .daily-service header button { width: 100%; }
+}
 @container (min-width: 34rem) {
   .service-card { display: grid; grid-template-columns: 1fr 1fr; }
   .totals { grid-column: 2; grid-row: 1 / 4; border: none; padding: 0; }

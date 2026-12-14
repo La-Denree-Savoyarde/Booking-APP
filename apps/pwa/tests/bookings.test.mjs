@@ -71,7 +71,8 @@ test('contrat des réservations publiques et du personnel', async t => {
     calls.push({ url, ...options })
     if (options.method === 'DELETE') return new Response(null, { status: 204 })
     if (url.endsWith('/limited')) return new Response('', { status: 429, headers: { 'Retry-After': '45' } })
-    return Response.json({})
+    if (options.method === 'GET') return Response.json({ bookings: [] })
+    return Response.json({ id: 'id', status: 'confirmed', booking_date: draft.booking_date })
   })
   await site.reserve(draft, 'challenge')
   await api.create(draft)
@@ -97,4 +98,37 @@ test('contrat des réservations publiques et du personnel', async t => {
   assert.deepEqual(JSON.parse(calls[1].body), { ...draft, auto_confirm: true })
   assert.deepEqual(JSON.parse(calls[3].body), { status: 'confirmed' })
   await assert.rejects(api.update('limited', 'confirmed'), /45 s/)
+})
+
+test('les lectures, écritures et photos ont un délai et ne sont jamais renvoyées automatiquement', async t => {
+  const server = await createServer({
+    root: fileURLToPath(new URL('../../../', import.meta.url)),
+    configFile: false, envFile: false, server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  const { request, NetworkError, UnconfirmedWrite, getSchedule } = await server.ssrLoadModule('/packages/shared/api.ts')
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ weekly_hours: [{}] }))
+  await assert.rejects(getSchedule(), /invalides/)
+  const calls = []
+  globalThis.fetch = (_, {signal}) => new Promise((_,reject) => {
+    calls.push(signal)
+    signal.addEventListener('abort', () => reject(signal.reason))
+  })
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const [method, body, timeout] of [['GET', undefined, 15000], ['POST', {}, 30000], ['POST', new FormData(), 60000]]) {
+    const pending = request('/mock', method, body)
+    t.mock.timers.tick(timeout-1)
+    assert.equal(calls.at(-1).aborted,false)
+    t.mock.timers.tick(1)
+    await assert.rejects(pending, method === 'GET' ? NetworkError : UnconfirmedWrite)
+  }
+  const controller = new AbortController()
+  const read = request('/mock', 'GET', undefined, false, controller.signal)
+  controller.abort()
+  await assert.rejects(read, NetworkError)
+  const login = request('/auth/login', 'POST', {})
+  t.mock.timers.tick(30000)
+  await assert.rejects(login, NetworkError)
+  assert.equal(calls.length,5)
 })

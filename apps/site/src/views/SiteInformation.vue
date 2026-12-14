@@ -68,7 +68,7 @@ const route = useRoute()
 <style scoped>
 .paper { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); color: var(--color); background: var(--background); min-height: 100svh; --background: #faf2e4; --color: #35261e; }
 .site-information { max-width: 42rem; margin: auto; padding: 1.4rem 1rem 3rem; line-height: 1.6; }
-header { display: flex; justify-content: space-between; gap: 1rem; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 h1, h2 { font-family: Georgia, serif; }
 address { font-style: normal; }
 footer { margin-top: 2rem; }

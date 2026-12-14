@@ -1,18 +1,7 @@
+import type { ReservationStatus } from '../src/reservationSummary.ts'
 import { shiftDay } from '../../../packages/shared/dates.ts'
-export * from '../../../packages/shared/dates.ts'
 
-export const statusLabels = {
-  pending: 'En attente',
-  confirmed: 'Confirmée',
-  seated: 'Installée',
-  completed: 'Terminée',
-  rejected: 'Refusée',
-  cancelled: 'Annulée',
-} as const
-
-export type ReservationStatus = keyof typeof statusLabels
-export const sources = ['Téléphone', 'Passage', 'Site'] as const
-export type Reservation = {
+type Reservation = {
   id: number
   name: string
   contact: string
@@ -20,12 +9,8 @@ export type Reservation = {
   time: string
   party: number
   table: string
-  source: (typeof sources)[number]
+  source: 'Téléphone' | 'Passage' | 'Site'
   status: ReservationStatus
-}
-
-export function isActive(reservation: { status: ReservationStatus }) {
-  return reservation.status !== 'cancelled' && reservation.status !== 'rejected'
 }
 
 export function meal(reservation: Reservation) {
@@ -47,14 +32,6 @@ export function createDemoReservations(today: string): Reservation[] {
     })),
     { id: 7, date: shiftDay(today, 1), time: '12:00', name: 'Charlie V.', party: 2, table: '', status: 'pending', contact: '', source: 'Site' },
   ]
-}
-
-export function reservationCounts(reservations: readonly { status: ReservationStatus; party: number }[]) {
-  const active = reservations.filter(isActive)
-  const pending = active.filter(reservation => reservation.status === 'pending')
-  const covers = active.reduce((sum, reservation) => sum + reservation.party, 0)
-  const held = pending.reduce((sum, reservation) => sum + reservation.party, 0)
-  return { active: active.length, pending: pending.length, covers, held, confirmed: covers - held }
 }
 
 export const decisions: Record<ReservationStatus, readonly ReservationStatus[]> = {
