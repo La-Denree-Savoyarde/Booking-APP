@@ -11,7 +11,7 @@
   "dependencies": {
     "ionicons": "^7.0.0",
     "vue": "^3.5.0",
-    "vue-router": "^4.5.0",
+    "vue-router": "^5.7.1",
     "workbox-window": "^7.4.1"
   },
   "devDependencies": {
