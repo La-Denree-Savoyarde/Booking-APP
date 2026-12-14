@@ -1,6 +1,7 @@
 import type { PublicSchedule } from '../../../packages/shared/api'
 import { restaurantToday, shiftDay } from '../../../packages/shared/dates'
 import { servicesForDate } from '../../../packages/shared/booking'
+import { offSeasonEnd } from '../../../packages/shared/season'
 import { t } from './publicLanguage'
 
 export function season(date: string) {
@@ -28,6 +29,7 @@ export function availability(schedule?: PublicSchedule, now = new Date()) {
     // Each closure can only be crossed once. One more week covers every weekday.
     for (let i = 0; i < 8 * (closures.length + 1); i++) {
       const closed = closure(date)
+      if (closed?.end_date === offSeasonEnd) return
       if (closed) { date = shiftDay(closed.end_date, 1); continue }
       const day = new Date(date + 'T12:00:00Z').getUTCDay()
       if (booking ? times(date).length : slots.some(s => s.day_of_week === day && (date !== today || s.close_time > clock))) return date

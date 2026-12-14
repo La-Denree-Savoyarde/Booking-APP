@@ -2,7 +2,8 @@
 import { inject, computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { allowMotion } from '../../../../packages/shared/transition'
 import { vFlyout } from '../../../../packages/shared/flyout'
-import { weekday } from '../../../../packages/shared/dates'
+import { offSeasonEnd, seasonEnd, seasonBoundary } from '../../../../packages/shared/season'
+import { shiftDay, weekday } from '../../../../packages/shared/dates'
 import { useRoute } from 'vue-router'
 import { bookOutline, calendarOutline, locationOutline, menuOutline, navigateOutline } from 'ionicons/icons'
 import Icon from '../../../../packages/shared/Icon.vue'
@@ -175,6 +176,7 @@ const dates = computed(() => availability(schedule.value, now.value))
 const dailyHours = computed(() => {
   if (!schedule.value) return ''
   const { opening, today, closed } = dates.value
+  if (closed?.end_date === offSeasonEnd) return t('Fermé pour la saison.', 'Closed for the season.')
   const prefix = closed ? t('Fermeture exceptionnelle jusqu’au ', 'Exceptionally closed through ') + formatDate(closed.end_date) + '. ' : ''
   if (!opening) return prefix || season(today)
   const intervals = week.value[weekday(opening)].intervals
@@ -297,6 +299,7 @@ watch(() => route.fullPath, async () => {
       <p v-else-if="failed" role="alert">{{ t('Horaires indisponibles.','Opening hours unavailable.') }} <button type="button" @click="load">{{ t('Réessayer','Retry') }}</button></p>
       <p v-if="!schedule && !loading && !failed">{{ t('Pour vérifier les horaires, appelez le restaurant.', 'Please call the restaurant to check opening hours.') }}</p>
       <template v-else-if="schedule">
+        <p v-if="seasonEnd(schedule) && schedule.weekly_hours.length">{{ t('Horaires de saison jusqu’au ', 'Seasonal hours through ') }}{{ formatDate(shiftDay(seasonEnd(schedule)!.start_date,-1)) }}</p>
         <p v-if="!schedule.weekly_hours?.length">{{ dailyHours }}</p>
         <dl v-else>
           <div v-for="day in week" :key="day.label">
@@ -305,7 +308,7 @@ watch(() => route.fullPath, async () => {
           </div>
         </dl>
         <h4 v-if="schedule.upcoming_closures?.length">{{ t('Fermetures annoncées','Upcoming closures') }}</h4>
-        <p v-for="closure in schedule.upcoming_closures" :key="closure.id">{{ formatDate(closure.start_date) }} – {{ formatDate(closure.end_date) }} · {{ closure.reason }}</p>
+        <p v-for="closure in schedule.upcoming_closures" :key="closure.id">{{ closure.end_date === offSeasonEnd ? t('Fin de saison le ', 'Closed from ') + formatDate(closure.start_date) : formatDate(closure.start_date)+' – '+formatDate(closure.end_date)+' · '+(seasonBoundary(closure,seasonEnd(schedule)) ? t('Avant ouverture de saison','Before the season') : closure.reason) }}</p>
       </template>
     </section>
   </section>

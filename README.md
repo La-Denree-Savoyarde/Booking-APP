@@ -60,7 +60,7 @@ Un changement de rubrique place le plat à la fin de sa nouvelle rubrique. Les b
 
 Dans **Horaires**, toucher un jour pour modifier ses services et éventuellement les appliquer à d’autres jours. La publication remplace la semaine sur le serveur. Le panneau relit la semaine avant l’envoi pour conserver les autres jours et signaler les conflits détectés. Deux écritures simultanées restent possibles.
 
-Les congés sont publiés sur le site. Le calendrier accepte un glissement ou deux dates, y compris sur plusieurs mois. Un chevauchement déclenche un avertissement. Les horaires saisonniers restent des simulations en mémoire, distinctes de l’affichage publié. Ils disparaissent au rechargement ou à la déconnexion.
+Les congés sont publiés sur le site. Le calendrier accepte un glissement ou deux dates, y compris sur plusieurs mois. Un chevauchement déclenche un avertissement. Sur une semaine vide, une saison publie une semaine type après création des fermetures avant et après la période. La fermeture de fin de saison court jusqu’au 31 décembre 9999. Retirer la saison ferme la semaine puis supprime ces fermetures. Une seule saison est possible à la fois.
 
 ### Réservation publique et Cloudflare Turnstile
 

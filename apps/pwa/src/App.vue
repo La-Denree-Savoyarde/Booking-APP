@@ -41,7 +41,7 @@ const activate = registerSW({
 async function applyUpdate() {
   if (authBusy.value || updating.value || offline.value) return
   if (document.querySelector('dialog[open]')) return
-  if (!window.confirm('Recharger l’application ? Les saisies, photos non enregistrées et simulations non publiées seront perdues.')) return
+  if (!window.confirm('Recharger l’application ? Les saisies, photos non enregistrées seront perdues.')) return
   updating.value = true
   try { await activate(true) }
   finally { updating.value = false }
@@ -275,7 +275,7 @@ onUnmounted(() => {
         <KeepAlive :key="sessionKey ?? undefined">
           <ReservationCalendar v-if="view === 'calendar'" :read-only="session.role !== 'admin'" :drafts="drafts" :schedule="schedule" />
           <MenuAdmin v-else-if="view === 'menu' && session.role === 'admin'" />
-          <ScheduleAdmin v-else-if="view === 'schedule'" v-model:drafts="drafts" v-model:schedule="schedule"
+          <ScheduleAdmin v-else-if="view === 'schedule'" v-model:schedule="schedule"
             :admin="session.role === 'admin'" :schedule-error="scheduleError" @reload="loadSchedule" />
         </KeepAlive>
       </template>

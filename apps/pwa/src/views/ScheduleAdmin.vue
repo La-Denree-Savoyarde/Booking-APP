@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { inject, computed, nextTick, onDeactivated, onActivated, onUnmounted, ref } from 'vue'
+import { shiftDay } from '../../../../packages/shared/dates'
+import { seasonEnd, seasonBoundary, beforeSeason, afterSeason, offSeasonEnd } from '../../../../packages/shared/season'
 import PeriodPicker from '../components/PeriodPicker.vue'
 import '../adminForms.css'
 import { bookingApi, type Closure, type PublicSchedule } from '../bookingApi'
-import { hasOverlap, intervalsForDay as forDay, mergeWeek, overlappingClosures, scheduleForDate, type Interval, type ScheduleDraft } from '../schedule'
+import { hasOverlap, intervalsForDay as forDay, mergeWeek, overlappingClosures, scheduleForDate, type Interval } from '../schedule'
 
 const offline = inject('offline', ref(false))
 const props = defineProps<{admin:boolean; scheduleError:string}>()
 const emit = defineEmits<{reload:[]}>()
 const schedule = defineModel<PublicSchedule>('schedule')
-const drafts = defineModel<ScheduleDraft[]>('drafts',{required:true})
+const limit = computed(()=>seasonEnd(schedule.value))
 const names=['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi']
 const week=[1,2,3,4,5,6,0]
 const paris=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'})
@@ -38,7 +40,7 @@ const editNumber=ref(0)
 const mode=ref<'weekly'|'closure'|'season'>('weekly')
 const day=ref(1), selected=ref<number[]>([])
 const open=ref(true), slots=ref<Interval[]>([])
-const start=ref(''),end=ref(''),reason=ref(''),draftId=ref<number>()
+const start=ref(''),end=ref(''),reason=ref('')
 const busy=ref(false),error=ref(''),notice=ref('')
 let baseline:PublicSchedule|undefined
 const empty=()=>({from:'',to:''})
@@ -51,10 +53,16 @@ const weeklyChanges = computed(() => {
     day, before: text(forDay(baseline, day)), after: text(next),
   })).filter(change => change.before !== change.after)
 })
-const title=computed(()=>weekly.value?'Le '+names[day.value].toLowerCase():season.value?'Horaires temporaires':'Fermeture exceptionnelle')
+const title=computed(()=>weekly.value?'Le '+names[day.value].toLowerCase():season.value?'Horaires de saison':'Fermeture exceptionnelle')
 const invalid=computed(()=>{
   if(!weekly.value && (!start.value || !end.value || end.value<start.value)) return 'Choisissez une fin égale ou postérieure au début.'
-  if(season.value && !targets.value.length) return 'Choisissez au moins un jour.'
+  if(season.value){
+    if(!targets.value.length) return 'Choisissez au moins un jour.'
+    if(end.value<today.value) return 'Cette période est terminée.'
+    if(open.value && hasOverlap(slots.value)) return 'Des services se chevauchent.'
+    if(start.value<today.value) return 'Choisissez une ouverture à partir d’aujourd’hui.'
+    if(schedule.value?.weekly_hours.length || limit.value) return 'Une semaine est déjà publiée. Modifiez ses jours ou retirez la saison avant de programmer une autre ouverture.'
+  }
   if(mode.value!=='closure' && open.value && (!slots.value.length || slots.value.some(s=>!s.from || !s.to || s.to<=s.from))) return 'Chaque service doit avoir une heure de fermeture après son ouverture, le même jour.'
   return ''
 })
@@ -64,23 +72,21 @@ const warning=computed(()=>{
   if(!weekly.value){
     if(end.value && end.value<today.value) messages.push('Cette période est passée. Le site ne la montrera plus.')
     if(overlappingClosures(start.value,end.value,closures.value).length) messages.push('Une fermeture existe déjà sur cette période.')
-    if(season.value && drafts.value.some(d=>d.id!==draftId.value && d.startsOn<=end.value && start.value<=d.endsOn && targets.value.some(t=>d.weekdays.includes(t)))) messages.push('Une autre simulation couvre ces jours.')
+
   }
   return messages.join(' ')
 })
-async function edit(kind:typeof mode.value,d=1,draft?:ScheduleDraft){
+async function edit(kind:typeof mode.value,d=1){
   if(!props.admin || busy.value)return
   baseline=schedule.value
   editNumber.value++
   mode.value=kind
   day.value=d
-  draftId.value=draft?.id
-  selected.value=kind==='season'?[...(draft?.weekdays??week)]:[]
-  start.value=draft?.startsOn??today.value
-  end.value=draft?.endsOn??today.value
-  reason.value=draft?.name??''
-  slots.value=draft?draft.intervals.map(s=>({...s})):kind==='weekly'?forDay(schedule.value,d):[]
-  open.value=draft?draft.status==='open':kind!=='weekly'||!!slots.value.length
+  selected.value=kind==='season'?[...week]:[]
+  start.value=end.value=today.value
+  reason.value=''
+  slots.value=kind==='weekly'?forDay(schedule.value,d):[]
+  open.value=kind!=='weekly'||!!slots.value.length
   if(!slots.value.length)slots.value=[empty()]
   error.value=notice.value=''
   await nextTick()
@@ -114,9 +120,24 @@ function save(){
       return 'Horaires publiés pour '+changedDays.map(d=>names[d].toLowerCase()).join(', ')+'.'
     }
     if(season.value){
-      const draft:ScheduleDraft={id:draftId.value??Date.now(),name:reason.value.trim()||'Horaires temporaires',startsOn:start.value,endsOn:end.value,weekdays:[...targets.value],status:open.value?'open':'closed',intervals,evening:intervals.some(s=>s.to>'19:00')}
-      drafts.value=[...drafts.value.filter(d=>d.id!==draft.id),draft]
-      return 'Simulation conservée jusqu’à la déconnexion ou au rechargement. Le site est inchangé.'
+      const latest=await bookingApi.schedule()
+      if(latest.weekly_hours.length || seasonEnd(latest)){
+        emit('reload')
+        throw new Error('Vérifiez les horaires et les fermetures déjà publiés.')
+      }
+      const hours = targets.value.flatMap(day_of_week => intervals.map(i=>({day_of_week,open_time:i.from,close_time:i.to})))
+      // Block both sides before opening any weekday. Never undo a guard
+      // after an ambiguous PUT failure, as the server may have applied it.
+      try {
+        const boundary = await bookingApi.createClosure({start_date:shiftDay(end.value,1),end_date:offSeasonEnd,reason:afterSeason})
+        if(start.value>today.value) await bookingApi.createClosure({
+          start_date:today.value,end_date:shiftDay(start.value,-1),reason:beforeSeason + ' · ' + boundary.id
+        })
+        await bookingApi.saveHours(hours)
+      } catch {
+        throw new Error('Publication incomplète ou non confirmée. Actualisez et vérifiez les fermetures avant de réessayer.')
+      } finally { emit('reload') }
+      return 'Horaires publiés du '+format(start.value)+' au '+format(end.value)+' inclus.'
     }
     const closure=await bookingApi.createClosure({start_date:start.value,end_date:end.value,reason:reason.value.trim()})
     if(schedule.value)schedule.value={...schedule.value,upcoming_closures:[...schedule.value.upcoming_closures,closure].sort((a,b)=>a.start_date.localeCompare(b.start_date))}
@@ -131,10 +152,17 @@ function remove(c:Closure){
     return 'Fermeture retirée du site.'
   })
 }
-function removeDraft(){
-  drafts.value=drafts.value.filter(d=>d.id!==draftId.value)
-  dialog.value?.close()
-  notice.value='Simulation supprimée.'
+function removeSeason(){
+  if(!props.admin || !window.confirm('Retirer la saison et fermer tous les jours de la semaine ? Les autres fermetures seront conservées.')) return
+  void run(async()=>{
+    const latest=await bookingApi.schedule()
+    if(!limit.value || seasonEnd(latest)?.id!==limit.value.id) throw new Error('Actualisez les horaires.')
+    try {
+      await bookingApi.saveHours([])
+      for(const c of latest.upcoming_closures.filter(c=>seasonBoundary(c,limit.value)).sort(c=>c.id===limit.value?.id?1:-1)) await bookingApi.deleteClosure(c.id)
+    } finally { emit('reload') }
+    return 'Saison retirée. La semaine est fermée.'
+  })
 }
 </script>
 
@@ -148,7 +176,7 @@ function removeDraft(){
   <template v-if="schedule">
     <div class="note"><small>Sur le site aujourd’hui · {{ format(today) }}</small>
       <strong class="times today">{{ text(published.intervals) }}</strong>
-      <small v-for="c in closures.filter(c=>c.start_date<=today)" :key="c.id">{{ c.reason || 'Fermeture exceptionnelle' }}</small>
+      <small v-for="c in closures.filter(c=>c.start_date<=today)" :key="c.id">{{ seasonBoundary(c,limit) && c.id!==limit?.id ? beforeSeason : c.reason || 'Fermeture exceptionnelle' }}</small>
     </div>
     <h3>Semaine publiée sur le site</h3>
     <small v-if="!admin">Consultation uniquement</small>
@@ -161,43 +189,38 @@ function removeDraft(){
     <template v-if="admin">
       <h3>Pour quelques jours ou une saison</h3>
       <button class="wide" :disabled="busy || offline" @click="edit('closure')">Fermer pour un jour ou des congés</button>
-      <button class="wide" :disabled="busy" @click="edit('season')">Simuler d’autres horaires sur une période</button>
-      <small>Les horaires saisonniers ne sont pas encore publiables sur le site.</small>
+      <button class="wide" :disabled="busy || offline" @click="edit('season')">Programmer des horaires de la saison</button>
+      <small>Une seule saison à la fois, à partir d’une semaine vide. Modifiez ensuite chaque jour dans la semaine publiée.</small>
     </template>
     <h3>Fermetures publiées</h3>
     <p v-if="!closures.length">Aucune fermeture prévue.</p>
     <div v-else class="box">
       <div v-for="c in closures" :key="c.id" class="line row closure">
-        <div class="grow">{{ c.reason || 'Fermeture' }}<small>{{ format(c.start_date) }} au {{ format(c.end_date) }} inclus</small></div>
-        <button v-if="admin" class="danger" :disabled="busy || offline" @click="remove(c)">Retirer</button>
+        <div class="grow">{{ seasonBoundary(c,limit) && c.id!==limit?.id ? beforeSeason : c.reason || 'Fermeture' }}<small>{{ c.end_date===offSeasonEnd ? 'À partir du '+format(c.start_date) : format(c.start_date)+' au '+format(c.end_date)+' inclus' }}</small></div>
+        <button v-if="admin && !seasonBoundary(c,limit)" class="danger" :disabled="busy || offline" @click="remove(c)">Retirer</button>
       </div>
     </div>
-    <template v-if="admin && drafts.length">
-      <h3>Simulations · non publiées</h3>
-      <button v-for="d in drafts" :key="d.id" class="wide grow" @click="edit('season',1,d)">
-        {{ d.name }} · {{ format(d.startsOn) }} au {{ format(d.endsOn) }}
-        <small>{{ d.weekdays.map(i=>names[i]).join(', ') }}</small>
-        <span class="times">{{ text(d.intervals) }}</span> · Modifier
-      </button>
+    <template v-if="admin && limit">
+      <button class="danger wide" :disabled="offline || busy" @click="removeSeason">Retirer la saison et fermer la semaine</button>
     </template>
   </template>
   <dialog v-if="admin" ref="dialog" aria-labelledby="hours-title" @cancel="busy && $event.preventDefault()">
     <div class="row"><h2 id="hours-title">{{ title }}</h2><button :disabled="busy" @click="dialog?.close()">Fermer</button></div>
     <form @submit.prevent="save">
-      <fieldset :disabled="busy || (offline && !season)">
+      <fieldset :disabled="busy || offline">
         <small v-if="weekly">Chaque semaine, sauf fermeture exceptionnelle.</small>
         <template v-else>
-          <p v-if="season" class="warning">Simulation uniquement. Ces horaires disparaîtront au rechargement ou à la déconnexion.</p>
+          <p v-if="season" class="warning">Les jours cochés ouvriront uniquement pendant la période. Le restaurant restera fermé après la saison jusqu’à une nouvelle programmation. Les fermetures exceptionnelles restent prioritaires.</p>
           <PeriodPicker :key="editNumber" v-model:start="start" v-model:end="end"/>
-          <label>{{ season?'Nom de la période (facultatif)':'Motif affiché sur le site (facultatif)' }}<input v-model="reason" maxlength="255"></label>
+          <label v-if="!season">Motif affiché sur le site (facultatif)<input v-model="reason" maxlength="255"></label>
         </template>
         <template v-if="mode!=='closure'">
           <template v-if="season"><h3>Quels jours ?</h3>
             <label v-for="d in week" :key="d" class="check"><input v-model="selected" type="checkbox" :value="d">{{ names[d] }}</label>
           </template>
           <div class="row">
-            <button type="button" class="choice" :class="{primary:open}" :aria-pressed="open" @click="open=true">Ouvert</button>
-            <button type="button" class="choice" :class="{primary:!open}" :aria-pressed="!open" @click="open=false">Fermé</button>
+            <button v-if="!season" type="button" class="choice" :class="{primary:open}" :aria-pressed="open" @click="open=true">Ouvert</button>
+            <button v-if="!season" type="button" class="choice" :class="{primary:!open}" :aria-pressed="!open" @click="open=false">Fermé</button>
           </div>
           <template v-if="open">
             <div v-for="(s,i) in slots" :key="i" class="row">
@@ -210,7 +233,7 @@ function removeDraft(){
           <details v-if="weekly" :key="day"><summary>Appliquer aussi à d’autres jours</summary>
             <label v-for="d in week.filter(n=>n!==day)" :key="d" class="check"><input v-model="selected" type="checkbox" :value="d">{{ names[d] }}</label>
           </details>
-          <div v-if="season" class="note"><b>{{ targets.map(d=>names[d]).join(', ') }}</b> · simulation
+          <div v-if="season" class="note"><b>{{ targets.map(d=>names[d]).join(', ') }}</b> · aperçu
             <div class="times">{{ open?text(slots):'Fermé' }}</div>
           </div>
         </template>
@@ -227,8 +250,7 @@ function removeDraft(){
             <b>{{ names[change.day] }}</b> · {{ change.before }} → {{ change.after }}
           </p>
         </div>
-        <button class="primary wide" :disabled="!!invalid || (weekly && !weeklyChanges.length)">{{ busy?'Enregistrement…':weekly?'Publier ces horaires':season?'Garder la simulation':'Publier la fermeture' }}</button>
-        <button v-if="season && draftId" type="button" class="danger wide" @click="removeDraft">Supprimer la simulation</button>
+        <button class="primary wide" :disabled="!!invalid || (weekly && !weeklyChanges.length)">{{ busy?'Enregistrement…':weekly?'Publier ces horaires':season?'Publier les horaires de la saison':'Publier la fermeture' }}</button>
       </fieldset>
     </form>
   </dialog>
