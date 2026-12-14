@@ -10,6 +10,7 @@
     },
     "apps/site": {
       "entry": ["preview-local.mjs", "render.mjs", "retire-old-worker.js"],
+      "ignoreUnresolved": ["./node_modules/.prerender/render.mjs"],
       "project": ["src/**/*.{vue,ts}", "*.mjs", "*.js"]
     }
   }
