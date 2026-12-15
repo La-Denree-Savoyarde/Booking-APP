@@ -28,7 +28,12 @@ const route = useRoute()
 const router = useRouter()
 const offline = ref(!navigator.onLine)
 provide('offline', offline)
-const { updateReady, updating, applyUpdate, checkVersion, installed, appleMobile, android } = usePwa(offline)
+const { update, applyUpdate, checkVersion, installed, appleMobile, android } = usePwa(offline)
+const updateMessages = {
+  ready: 'Nouvelle version disponible.',
+  updating: 'Mise à jour en cours…',
+  failed: 'Mise à jour interrompue.',
+}
 const {
   session, sessionKey, ready, authBusy, authError, challengeId, login, logout, verify, cancelChallenge,
   schedule, scheduleError, loadSchedule,
@@ -62,28 +67,35 @@ watch(view, () => {
 
 <template>
   <div class="service-shell">
-    <header class="service-header">
-      <span class="monogram" aria-hidden="true">LD</span>
-      <strong>La Denrée Savoyarde</strong>
-      <details v-if="session" v-flyout ref="account" class="account">
-        <summary aria-label="Compte et déconnexion"><AppIcon name="user" /></summary>
-        <div class="account-menu">
-          <strong>{{ session.role === 'admin' ? 'Administrateur' : 'Employé' }}</strong>
-          <small>{{ session.user_id }}</small>
-          <button v-if="!installed" type="button" :aria-expanded="showInstallHelp" @click="showInstallHelp = !showInstallHelp">Installer l’app</button>
-          <p v-if="showInstallHelp && !installed" class="install-help">
-            {{ appleMobile ? 'Dans Safari, ouvrez Partager, puis Sur l’écran d’accueil et Ajouter.' :
-              android ? 'Dans Chrome, ouvrez le menu ⋮, puis Ajouter à l’écran d’accueil ou Installer l’application.' :
-              'Dans Chrome ou Edge, utilisez l’icône d’installation dans la barre d’adresse, si elle est proposée.' }}
-          </p>
-          <button type="button" :disabled="authBusy || offline" @click="logout">Se déconnecter</button>
-        </div>
-      </details>
-    </header>
+    <div class="service-top">
+      <header class="service-header">
+        <span class="monogram" aria-hidden="true">LD</span>
+        <strong>La Denrée Savoyarde</strong>
+        <details v-if="session" v-flyout ref="account" class="account">
+          <summary aria-label="Compte et déconnexion"><AppIcon name="user" /></summary>
+          <div class="account-menu">
+            <strong>{{ session.role === 'admin' ? 'Administrateur' : 'Employé' }}</strong>
+            <small>{{ session.user_id }}</small>
+            <button v-if="!installed" type="button" :aria-expanded="showInstallHelp" @click="showInstallHelp = !showInstallHelp">Installer l’app</button>
+            <p v-if="showInstallHelp && !installed" class="install-help">
+              {{ appleMobile ? 'Dans Safari, ouvrez Partager, puis Sur l’écran d’accueil et Ajouter.' :
+                android ? 'Dans Chrome, ouvrez le menu ⋮, puis Ajouter à l’écran d’accueil ou Installer l’application.' :
+                'Dans Chrome ou Edge, utilisez l’icône d’installation dans la barre d’adresse, si elle est proposée.' }}
+            </p>
+            <button type="button" :disabled="authBusy || offline" @click="logout">Se déconnecter</button>
+          </div>
+        </details>
+      </header>
+      <div v-if="update && !offline" class="connection update" role="status">
+        <span>{{ updateMessages[update] }}</span>
+        <button v-if="update !== 'updating'" type="button" :disabled="authBusy" @click="applyUpdate(authBusy)">
+          {{ update === 'failed' ? 'Réessayer' : 'Mettre à jour' }}
+        </button>
+      </div>
+    </div>
 
     <main tabindex="-1" ref="page" class="service-main">
       <p v-if="offline" role="status" class="connection">{{ session ? 'Hors connexion · Consultation des données en mémoire uniquement.' : 'Hors connexion. La session sera vérifiée dès le retour du réseau.' }}</p>
-      <p v-if="updateReady && !offline" class="connection" role="status">Nouvelle version disponible. <button type="button" :disabled="updating || authBusy" @click="applyUpdate(authBusy)">Mettre à jour</button></p>
       <p v-if="!ready" role="status">Vérification de la session…</p>
       <div v-else-if="!session" class="login-panel">
         <h1>Connexion</h1>
@@ -137,10 +149,12 @@ watch(view, () => {
 .service-shell :is(h1, h2) { margin: 0; font: 600 28px/1.2 Georgia, serif; }
 .service-shell h2 { font-size: 21px; }
 .service-shell :focus-visible { outline: 3px solid #a75c15; outline-offset: 2px; }
-.service-header {
+.service-top {
   position: sticky;
   top: 0;
   z-index: 3;
+}
+.service-header {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -216,7 +230,7 @@ watch(view, () => {
   .service-nav { border-radius: 0 0 24px 24px; }
 }
 @media (max-height: 520px) {
-  .service-header { position: static; }
+  .service-top { position: static; }
   .service-nav a { flex-direction: row; min-height: var(--control-height); }
 }
 @media (display-mode: standalone) {
@@ -224,4 +238,13 @@ watch(view, () => {
 }
 .connection { background: var(--amber); padding: .7rem; }
 .connection button { text-decoration: underline; min-height: var(--control-height); }
+.update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  padding: 5px calc(10px + var(--safe-right)) 5px calc(10px + var(--safe-left));
+}
+.update button { color: var(--pine); background: white; border: 1px solid var(--control-border); border-radius: var(--control-radius); padding-inline: 12px; }
 </style>

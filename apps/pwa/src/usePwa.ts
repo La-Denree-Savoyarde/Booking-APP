@@ -1,38 +1,144 @@
-import { onMounted, onUnmounted, ref, type Ref } from 'vue'
-import { registerSW } from 'virtual:pwa-register'
+import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 
-export function usePwa(offline: Ref<boolean>) {
-  const updateReady = ref(false)
-  const updating = ref(false)
+const checkInterval = 10 * 60_000
+const minCheckDelay = 60_000
+const launchWindow = 10_000
+const activationTimeout = 10_000
+const lastReloadKey = 'pwa-last-auto-reload'
+
+function useUpdates(offline: Ref<boolean>) {
+  const update = ref<'ready' | 'updating' | 'failed'>()
+  const workers = import.meta.env.PROD ? navigator.serviceWorker : undefined
+  const listeners = new AbortController()
+  const { signal } = listeners
+  let controller = workers?.controller
   let registration: ServiceWorkerRegistration | undefined
-  let checked = 0
-  const activate = registerSW({
-    onNeedRefresh() {
-      updateReady.value = true
-    },
-    onRegisteredSW(_, worker) {
-      registration = worker
-    },
-  })
-  async function applyUpdate(authBusy: boolean) {
-    if (authBusy || updating.value || offline.value) return
-    if (document.querySelector('dialog[open]')) return
-    if (!window.confirm('Recharger l’application ? Les saisies, photos non enregistrées seront perdues.'))
-      return
-    updating.value = true
+  let checking = false
+  let checked = -Infinity
+  let interval: number
+  let timeout: number
+  let untouched = !document.hidden
+  let approved = false
+
+  function userActivity() {
+    untouched = false
+    approved = false
+  }
+  function canReload() {
+    return !document.hidden && !offline.value && !document.querySelector('dialog[open]')
+  }
+  function automatic() {
+    if (!untouched || performance.now() >= launchWindow || update.value === 'failed') return false
+    // Never loop on reload if two different builds are served in quick succession.
     try {
-      await activate(true)
-    } finally {
-      updating.value = false
+      return Date.now() - Number(sessionStorage.getItem(lastReloadKey)) >= minCheckDelay
+    } catch {
+      return false
     }
   }
-  function checkVersion() {
-    if (document.hidden || offline.value || !registration || Date.now() - checked < 3600000) return
-    checked = Date.now()
-    void registration.update().catch(() => {
-      checked = 0
-    })
+  function activationFailed() {
+    approved = false
+    update.value = 'failed'
   }
+  function activate() {
+    const waiting = registration?.waiting
+    if (!waiting || update.value === 'updating') return
+    update.value = 'updating'
+    timeout = window.setTimeout(activationFailed, activationTimeout)
+    try {
+      waiting.postMessage({ type: 'SKIP_WAITING' })
+    } catch {
+      window.clearTimeout(timeout)
+      activationFailed()
+    }
+  }
+  function applyUpdate(authBusy: boolean) {
+    if (authBusy || update.value === 'updating' || !canReload()) return
+    if (!window.confirm('Recharger l’application ? Les saisies et photos non enregistrées seront perdues.'))
+      return
+    if (!registration?.waiting) return window.location.reload()
+    approved = true
+    activate()
+  }
+  function controllerChanged() {
+    const next = workers?.controller
+    if (!next || next === controller) return
+    // A hard refresh can start uncontrolled even with an older worker installed.
+    const firstInstall = !controller && !update.value
+    controller = next
+    if (firstInstall) return
+    window.clearTimeout(timeout)
+    const reload = canReload() && (approved || automatic())
+    approved = false
+    update.value = 'ready'
+    // Another tab can activate the worker while this tab is editing a dish.
+    if (!reload) return
+    if (untouched) {
+      try {
+        sessionStorage.setItem(lastReloadKey, String(Date.now()))
+      } catch {
+        return
+      }
+    }
+    window.location.reload()
+  }
+  function checkWaiting() {
+    if (!registration?.waiting || !registration.active || update.value === 'updating') return
+    update.value ??= 'ready'
+    if (automatic() && canReload()) activate()
+  }
+  function observeInstall() {
+    registration?.installing?.addEventListener('statechange', checkWaiting, { signal })
+    checkWaiting()
+  }
+  async function checkVersion() {
+    if (!workers || document.hidden || offline.value || checking) return
+    checkWaiting()
+    if (registration?.installing || registration?.waiting || Date.now() - checked < minCheckDelay) return
+    checking = true
+    try {
+      if (!registration) {
+        registration = await workers.register(import.meta.env.BASE_URL + 'sw.js', { updateViaCache: 'none' })
+        if (signal.aborted || !registration) return
+        registration.addEventListener('updatefound', observeInstall, { signal })
+        observeInstall()
+      }
+      if (registration.active && !registration.installing && !registration.waiting)
+        await registration.update()
+      checked = Date.now()
+    } catch {
+      // A failed check must leave the offline shell usable and allow a retry.
+      checked = -Infinity
+    } finally {
+      checking = false
+    }
+  }
+  watch(offline, (disconnected) => {
+    if (disconnected) return
+    checked = -Infinity
+    void checkVersion()
+  })
+  onMounted(() => {
+    if (!workers) return
+    for (const event of ['pointerdown', 'keydown', 'input', 'click', 'submit', 'pagehide']) {
+      window.addEventListener(event, userActivity, { capture: true, signal })
+    }
+    workers.addEventListener('controllerchange', controllerChanged, { signal })
+    window.addEventListener('pageshow', checkVersion, { signal })
+    window.addEventListener('focus', checkVersion, { signal })
+    interval = window.setInterval(checkVersion, checkInterval)
+    void checkVersion()
+  })
+  onUnmounted(() => {
+    listeners.abort()
+    window.clearTimeout(timeout)
+    window.clearInterval(interval)
+  })
+  return { update, applyUpdate, checkVersion }
+}
+
+export function usePwa(offline: Ref<boolean>) {
+  const updates = useUpdates(offline)
   const standalone = window.matchMedia('(display-mode: standalone)')
   const installed = ref(
     standalone.matches || !!(navigator as Navigator & { standalone?: boolean }).standalone,
@@ -46,5 +152,5 @@ export function usePwa(offline: Ref<boolean>) {
   }
   onMounted(() => standalone.addEventListener('change', updateInstallState))
   onUnmounted(() => standalone.removeEventListener('change', updateInstallState))
-  return { updateReady, updating, applyUpdate, checkVersion, installed, appleMobile, android }
+  return { ...updates, installed, appleMobile, android }
 }

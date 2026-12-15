@@ -19,8 +19,11 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     vue(),
     VitePWA({
+      // usePwa owns registration and decides when a tab can safely reload.
+      injectRegister: false,
       registerType: 'prompt',
       workbox: {
+        clientsClaim: true,
         cleanupOutdatedCaches: true,
         navigateFallbackDenylist: [/^\/api(?:\/|$)/],
         globPatterns: ['**/*.{html,css,js,png,woff2,svg,webmanifest}'],
