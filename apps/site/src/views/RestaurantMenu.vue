@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, toRef, watch } from 'vue'
 import { publishedPhoto, type MenuItem } from '../../../../packages/shared/menuApi'
-import { categories, categoryOf, type Category } from '../../../../packages/shared/menuOrder'
+import { categories, groupMenu, type Category } from '../../../../packages/shared/menuOrder'
 import Picture from '../components/Picture.vue'
 import pictures from '../pictures.json'
 import { focusAndScroll } from '../focusAndScroll'
@@ -21,24 +21,13 @@ const englishCategories: Record<Category, string> = {
   Accompagnements: 'Sides',
   Desserts: 'Desserts',
 }
-const groups = computed(() => {
-  const names = new Map<string | undefined, string>(
-    categories.map((category) => [category, t(category, englishCategories[category])]),
-  )
-  for (const item of items.value) {
-    if (!item.customSection) continue
-    const key = categoryOf(item)
-    if (!names.has(key)) names.set(key, item.customSection)
-  }
-  names.set(undefined, t('Autres propositions', 'Other dishes'))
-  return [...names]
-    .map(([key, name], index) => ({
-      id: 'menu-section-' + index,
-      name,
-      dishes: items.value.filter((item) => categoryOf(item) === key),
-    }))
-    .filter((group) => group.dishes.length)
-})
+const groups = computed(() =>
+  groupMenu(
+    items.value,
+    categories.map((key) => ({ key, name: t(key, englishCategories[key]) })),
+    t('Autres propositions', 'Other dishes'),
+  ),
+)
 const menuNav = ref<HTMLElement>()
 const activeGroup = ref('')
 function selectGroup(id: string) {

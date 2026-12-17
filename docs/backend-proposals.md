@@ -1,6 +1,6 @@
 # Propositions d’évolution de l’API
 
-Ce document décrit des pistes de travail. La V2 du frontend utilise les routes actuelles et ne transmet aucune photo au serveur.
+**Historical proposals.** The staff PWA now uploads and removes photos. See the [current frontend expectations and API examples](./backend-handoff.md) before using the proposals below.
 
 ## Photos des plats
 

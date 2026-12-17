@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 
-test('les photos publiées utilisent la racine du domaine API', async t => {
+test('les photos publiées utilisent la racine du domaine API', async (t) => {
   const server = await createServer({
     root: fileURLToPath(new URL('../../../', import.meta.url)),
-    configFile: false, envFile: false,
+    configFile: false,
+    envFile: false,
     define: { 'import.meta.env.VITE_BOOKING_API_BASE_URL': JSON.stringify('https://api.example.org/api/v1') },
     server: { middlewareMode: true, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
@@ -22,10 +23,40 @@ test('les photos publiées utilisent la racine du domaine API', async t => {
   assert.equal(publishedPhoto({ photo_url: '//example.org/icon.png' }), undefined)
 })
 
-test('une rubrique créée dans l’admin reste disponible et classe les plats publics', async t => {
+test('la fiche préserve les centimes et le rang tant que la rubrique reste identique', async (t) => {
   const server = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)),
-    configFile: false, envFile: false, server: { middlewareMode: true, ws: false, watch: null },
+    configFile: false,
+    envFile: false,
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  const { useDishForm } = await server.ssrLoadModule('/src/useDishForm.ts')
+  const { sameDish } = await server.ssrLoadModule('/src/menuApi.ts')
+  const form = useDishForm({ value: '' }, () => {})
+  const dish = { id: '1', title: 'Tarte', price_cents: 1299, display_order: 103_000_018, is_visible: true }
+  await form.editItem(dish)
+  assert.equal(sameDish(dish, form.dishInput([dish])), true)
+  for (const price of ['12.9', '12,90']) {
+    form.price.value = price
+    const input = form.dishInput([dish])
+    assert.equal(input.price_cents, 1290)
+    assert.equal(input.display_order, dish.display_order)
+    assert.equal(sameDish(dish, input), false)
+  }
+  form.category.value = 'Entrées'
+  assert.equal(form.dishInput([dish]).display_order, 100_000_000)
+  form.price.value = '12,995'
+  assert.throws(() => form.dishInput([dish]), /deux décimales/)
+})
+
+test('une rubrique créée dans l’admin reste disponible et classe les plats publics', async (t) => {
+  const server = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false,
+    envFile: false,
+    server: { middlewareMode: true, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   })
   t.after(() => server.close())
@@ -37,7 +68,7 @@ test('une rubrique créée dans l’admin reste disponible et classe les plats p
     assert.equal(options.credentials, isAdmin ? 'include' : 'omit')
     if (options.method === 'GET') {
       assert.equal(url, isAdmin ? '/api/v1/admin/menu' : '/api/v1/menu')
-      return Response.json({ items: isAdmin ? stored : stored.filter(item => item.is_visible) })
+      return Response.json({ items: isAdmin ? stored : stored.filter((item) => item.is_visible) })
     }
     const body = JSON.parse(options.body)
     assert.equal(body.customSection, undefined, 'L’API reçoit uniquement les champs existants.')
@@ -48,7 +79,7 @@ test('une rubrique créée dans l’admin reste disponible et classe les plats p
       return Response.json(item, { status: 201 })
     }
     assert.equal(options.method, 'PUT')
-    const item = stored.find(item => url === '/api/v1/admin/menu/' + item.id)
+    const item = stored.find((item) => url === '/api/v1/admin/menu/' + item.id)
     assert.ok(item)
     Object.assign(item, body)
     return Response.json(item)
@@ -64,8 +95,12 @@ test('une rubrique créée dans l’admin reste disponible et classe les plats p
   assert.deepEqual(await otherDevice.listPublic(), [])
 
   const dish = await otherDevice.add({
-    title: 'Feuilleté', description: 'Aux champignons', price_cents: 1200,
-    is_visible: true, display_order: 105_000_000, customSection: name,
+    title: 'Feuilleté',
+    description: 'Aux champignons',
+    price_cents: 1200,
+    is_visible: true,
+    display_order: 105_000_000,
+    customSection: name,
   })
   assert.equal(dish.description, 'Aux champignons')
   assert.deepEqual(await admin.listPublic(), [dish])
@@ -76,7 +111,13 @@ test('une rubrique créée dans l’admin reste disponible et classe les plats p
   assert.deepEqual(await otherDevice.setVisibility(hidden, true), dish)
 
   const { title, description, price_cents, is_visible } = dish
-  const starter = await admin.update(dish.id, { title, description, price_cents, is_visible, display_order: 100_000_000 })
+  const starter = await admin.update(dish.id, {
+    title,
+    description,
+    price_cents,
+    is_visible,
+    display_order: 100_000_000,
+  })
   assert.equal(starter.customSection, undefined)
   assert.equal(stored[1].description, 'Aux champignons')
   assert.deepEqual(await otherDevice.listPublic(), [starter])

@@ -1,28 +1,36 @@
 import type { PublicSchedule } from '../../../packages/shared/api'
-import { restaurantToday, shiftDay } from '../../../packages/shared/dates'
-import { servicesForDate } from '../../../packages/shared/booking'
+import { restaurantTime, restaurantToday, shiftDay } from '../../../packages/shared/dates'
+import { bookableTimes } from '../../../packages/shared/booking'
 import { offSeasonEnd } from '../../../packages/shared/season'
 import { t } from './publicLanguage'
 
 export function season(date: string) {
   switch (date.slice(5, 7)) {
-    case '01': return t('Nous faisons une pause. Au plaisir de vous retrouver en février à Yvoire !', 'We’re taking a short break. We look forward to welcoming you back in February!')
+    case '01':
+      return t(
+        'Nous faisons une pause. Au plaisir de vous retrouver en février à Yvoire !',
+        'We’re taking a short break. We look forward to welcoming you back in February!',
+      )
     case '11':
-    case '12': return t('La maison fait une pause avant les fêtes. Nous publierons ici nos prochains services.', 'We’re taking a break before the holidays. We’ll post our next sittings here.')
-    default: return t('Notre saison va de février à octobre. Les prochains services seront annoncés ici.', 'Our season runs from February to October. We’ll announce our next sittings here.')
+    case '12':
+      return t(
+        'La maison fait une pause avant les fêtes. Nous publierons ici nos prochains services.',
+        'We’re taking a break before the holidays. We’ll post our next sittings here.',
+      )
+    default:
+      return t(
+        'Notre saison va de février à octobre. Les prochains services seront annoncés ici.',
+        'Our season runs from February to October. We’ll announce our next sittings here.',
+      )
   }
 }
-const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' })
 export function availability(schedule?: PublicSchedule, now = new Date()) {
   const today = restaurantToday(now)
-  const clock = time.format(now)
+  const clock = restaurantTime(now)
   const slots = schedule?.weekly_hours ?? []
   const closures = schedule?.upcoming_closures ?? []
-  const closure = (date: string) => closures.find(c => c.start_date <= date && date <= c.end_date)
-  function times(date: string) {
-    if (date < today) return []
-    return servicesForDate(schedule, date).filter(start => date !== today || start > clock)
-  }
+  const closure = (date: string) => closures.find((c) => c.start_date <= date && date <= c.end_date)
+  const times = (date: string) => bookableTimes(schedule, date, now)
   function next(booking: boolean) {
     if (!slots.length && !(booking && schedule?.services_by_day)) return
     let date = today
@@ -30,9 +38,17 @@ export function availability(schedule?: PublicSchedule, now = new Date()) {
     for (let i = 0; i < 8 * (closures.length + 1); i++) {
       const closed = closure(date)
       if (closed?.end_date === offSeasonEnd) return
-      if (closed) { date = shiftDay(closed.end_date, 1); continue }
+      if (closed) {
+        date = shiftDay(closed.end_date, 1)
+        continue
+      }
       const day = new Date(date + 'T12:00:00Z').getUTCDay()
-      if (booking ? times(date).length : slots.some(s => s.day_of_week === day && (date !== today || s.close_time > clock))) return date
+      if (
+        booking
+          ? times(date).length
+          : slots.some((s) => s.day_of_week === day && (date !== today || s.close_time > clock))
+      )
+        return date
       date = shiftDay(date, 1)
     }
   }

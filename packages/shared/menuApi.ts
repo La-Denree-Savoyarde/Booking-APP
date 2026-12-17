@@ -1,5 +1,6 @@
 import { apiOrigin, request } from './api'
 import { readMenuSection, sectionRecordName } from './menuSections'
+import { sortItems } from './menuOrder'
 
 export type MenuItemInput = {
   title: string
@@ -17,14 +18,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function isMenuItem(value: unknown): value is MenuItem {
-  return isRecord(value)
-    && typeof value.id === 'string' && value.id.length > 0
-    && typeof value.title === 'string'
-    && typeof value.price_cents === 'number'
-    && Number.isSafeInteger(value.price_cents) && value.price_cents >= 0
-    && typeof value.is_visible === 'boolean'
-    && (value.description === undefined || typeof value.description === 'string')
-    && (value.display_order === undefined || Number.isInteger(value.display_order))
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    value.id.trim().length > 0 &&
+    typeof value.title === 'string' &&
+    value.title.trim().length > 0 &&
+    typeof value.price_cents === 'number' &&
+    Number.isSafeInteger(value.price_cents) &&
+    value.price_cents >= 0 &&
+    typeof value.is_visible === 'boolean' &&
+    (value.description === undefined || typeof value.description === 'string') &&
+    (value.display_order === undefined || Number.isSafeInteger(value.display_order)) &&
+    (value.photo_url == null || typeof value.photo_url === 'string') &&
+    (value.customSection === undefined || typeof value.customSection === 'string')
+  )
 }
 
 export function parseMenu(result: unknown): MenuItem[] {
@@ -36,7 +44,7 @@ export function parseMenu(result: unknown): MenuItem[] {
     }
     return group
   })
-  if (new Set(items.map(item => item.id)).size !== items.length) {
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
     throw new Error('Le serveur a renvoyé plusieurs entrées pour un même plat.')
   }
   return items
@@ -44,7 +52,7 @@ export function parseMenu(result: unknown): MenuItem[] {
 
 export async function listPublicMenu(signal?: AbortSignal) {
   const items = parseMenu(await request<unknown>('/menu', 'GET', undefined, true, signal))
-  return items.filter(item => item.is_visible && !sectionRecordName(item)).map(readMenuSection)
+  return sortItems(items.filter((item) => item.is_visible && !sectionRecordName(item)).map(readMenuSection))
 }
 
 export function publishedPhoto(item: MenuItem) {

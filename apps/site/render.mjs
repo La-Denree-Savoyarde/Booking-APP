@@ -30,7 +30,7 @@ export async function snapshot() {
   ])
   return {
     updated: Date.now(),
-    items: menu.filter(item => item.is_visible).sort((a,b) => (a.display_order ?? 0) - (b.display_order ?? 0)),
+    items: menu,
     schedule,
   }
 }
@@ -41,23 +41,34 @@ export async function render(page, lang, data) {
   if (page === 'booking') {
     const { heading, intro, confirmation, conditions } = bookingCopy[lang]
     const content = h('main', [
-      h('h1', heading), h('p', intro), h('p', confirmation), h('p', conditions),
-      h('p', english.value ? 'Enable JavaScript to request a table online, or call the restaurant.' : 'Activez JavaScript pour réserver en ligne ou appelez le restaurant.'),
+      h('h1', heading),
+      h('p', intro),
+      h('p', confirmation),
+      h('p', conditions),
+      h(
+        'p',
+        english.value
+          ? 'Enable JavaScript to request a table online, or call the restaurant.'
+          : 'Activez JavaScript pour réserver en ligne ou appelez le restaurant.',
+      ),
       h('a', { href: phone.href }, english.value ? phone.international : phone.national),
       h('p', [h('a', { href: pages.dishes[lang][0] }, english.value ? 'Menu' : 'La carte')]),
     ])
-    return renderToString(h('div', { class: 'static-booking' }, [
-      h('header', [
-        h('a', { href: pages.home[lang][0] }, brand), ' ',
-        h('a', { href: pages.booking[other][0], hreflang: other }, other.toUpperCase()),
+    return renderToString(
+      h('div', { class: 'static-booking' }, [
+        h('header', [
+          h('a', { href: pages.home[lang][0] }, brand),
+          ' ',
+          h('a', { href: pages.booking[other][0], hreflang: other }, other.toUpperCase()),
+        ]),
+        content,
+        h('footer', [h(SiteLegalLinks)]),
       ]),
-      content,
-      h('footer', [h(SiteLegalLinks)]),
-    ]))
+    )
   }
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: publicPaths.map(route => ({ ...route, component: Restaurant })),
+    routes: publicPaths.map((route) => ({ ...route, component: Restaurant })),
   })
   const view = page === 'legal' || page === 'privacy' ? SiteInformation : Restaurant
   const app = createSSRApp(view).provide('snapshot', data).use(router)

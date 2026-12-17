@@ -11,9 +11,13 @@ import { allowMotion } from '../../../packages/shared/transition'
 const feedback = {
   delay: 150,
   loadingComponent: () => h('p', { role: 'status' }, 'Chargement…'),
-  errorComponent: () => h('p', { role: 'alert' }, 'Écran indisponible. Vérifiez votre connexion puis rouvrez cette rubrique.'),
+  errorComponent: () =>
+    h('p', { role: 'alert' }, 'Écran indisponible. Vérifiez votre connexion puis rouvrez cette rubrique.'),
 }
-const ReservationCalendar = defineAsyncComponent({ ...feedback, loader: () => import('./views/ReservationCalendar.vue') })
+const ReservationCalendar = defineAsyncComponent({
+  ...feedback,
+  loader: () => import('./views/ReservationCalendar.vue'),
+})
 const MenuAdmin = defineAsyncComponent({ ...feedback, loader: () => import('./views/MenuAdmin.vue') })
 const ScheduleAdmin = defineAsyncComponent({ ...feedback, loader: () => import('./views/ScheduleAdmin.vue') })
 
@@ -35,8 +39,19 @@ const updateMessages = {
   failed: 'Mise à jour interrompue.',
 }
 const {
-  session, sessionKey, ready, authBusy, authError, challengeId, login, logout, verify, cancelChallenge,
-  schedule, scheduleError, loadSchedule,
+  session,
+  sessionKey,
+  ready,
+  authBusy,
+  authError,
+  challengeId,
+  login,
+  logout,
+  verify,
+  cancelChallenge,
+  schedule,
+  scheduleError,
+  loadSchedule,
 } = useStaffSession(offline, checkVersion)
 const page = ref<HTMLElement>()
 const account = ref<HTMLDetailsElement>()
@@ -49,20 +64,27 @@ const view = computed(() => {
   const requested = route.name as keyof typeof icons
   return navigation.value.includes(requested) ? requested : 'calendar'
 })
-watch([ready, view, () => route.name], () => {
-  if (!ready.value) return
-  if (route.name !== view.value) void router.replace({ name: view.value })
-  document.title = views[view.value] + ' · La Denrée Savoyarde'
-}, { flush: 'post' })
-watch(view, () => {
-  showInstallHelp.value = false
-  if (account.value) account.value.open = false
-  window.scrollTo(0, 0)
-  const heading = page.value?.querySelector('h1') ?? page.value
-  heading?.setAttribute('tabindex', '-1')
-  heading?.focus({ preventScroll: true })
-}, { flush: 'post' })
-
+watch(
+  [ready, view, () => route.name],
+  () => {
+    if (!ready.value) return
+    if (route.name !== view.value) void router.replace({ name: view.value })
+    document.title = views[view.value] + ' · La Denrée Savoyarde'
+  },
+  { flush: 'post' },
+)
+watch(
+  view,
+  () => {
+    showInstallHelp.value = false
+    if (account.value) account.value.open = false
+    window.scrollTo(0, 0)
+    const heading = page.value?.querySelector('h1') ?? page.value
+    heading?.setAttribute('tabindex', '-1')
+    heading?.focus({ preventScroll: true })
+  },
+  { flush: 'post' },
+)
 </script>
 
 <template>
@@ -76,11 +98,22 @@ watch(view, () => {
           <div class="account-menu">
             <strong>{{ session.role === 'admin' ? 'Administrateur' : 'Employé' }}</strong>
             <small>{{ session.user_id }}</small>
-            <button v-if="!installed" type="button" :aria-expanded="showInstallHelp" @click="showInstallHelp = !showInstallHelp">Installer l’app</button>
+            <button
+              v-if="!installed"
+              type="button"
+              :aria-expanded="showInstallHelp"
+              @click="showInstallHelp = !showInstallHelp"
+            >
+              Installer l’app
+            </button>
             <p v-if="showInstallHelp && !installed" class="install-help">
-              {{ appleMobile ? 'Dans Safari, ouvrez Partager, puis Sur l’écran d’accueil et Ajouter.' :
-                android ? 'Dans Chrome, ouvrez le menu ⋮, puis Ajouter à l’écran d’accueil ou Installer l’application.' :
-                'Dans Chrome ou Edge, utilisez l’icône d’installation dans la barre d’adresse, si elle est proposée.' }}
+              {{
+                appleMobile
+                  ? 'Dans Safari, ouvrez Partager, puis Sur l’écran d’accueil et Ajouter.'
+                  : android
+                    ? 'Dans Chrome, ouvrez le menu ⋮, puis Ajouter à l’écran d’accueil ou Installer l’application.'
+                    : 'Dans Chrome ou Edge, utilisez l’icône d’installation dans la barre d’adresse, si elle est proposée.'
+              }}
             </p>
             <button type="button" :disabled="authBusy || offline" @click="logout">Se déconnecter</button>
           </div>
@@ -88,28 +121,54 @@ watch(view, () => {
       </header>
       <div v-if="update && !offline" class="connection update" role="status">
         <span>{{ updateMessages[update] }}</span>
-        <button v-if="update !== 'updating'" type="button" :disabled="authBusy" @click="applyUpdate(authBusy)">
+        <button
+          v-if="update !== 'updating'"
+          type="button"
+          :disabled="authBusy"
+          @click="applyUpdate(authBusy)"
+        >
           {{ update === 'failed' ? 'Réessayer' : 'Mettre à jour' }}
         </button>
       </div>
     </div>
 
     <main tabindex="-1" ref="page" class="service-main">
-      <p v-if="offline" role="status" class="connection">{{ session ? 'Hors connexion · Consultation des données en mémoire uniquement.' : 'Hors connexion. La session sera vérifiée dès le retour du réseau.' }}</p>
+      <p v-if="offline" role="status" class="connection">
+        {{
+          session
+            ? 'Hors connexion · Consultation des données en mémoire uniquement.'
+            : 'Hors connexion. La session sera vérifiée dès le retour du réseau.'
+        }}
+      </p>
       <p v-if="!ready" role="status">Vérification de la session…</p>
       <div v-else-if="!session" class="login-panel">
         <h1>Connexion</h1>
-        <LoginAdmin v-if="!offline" :submitting="authBusy"
-          :step="challengeId ? 'second-factor' : 'credentials'" :error="authError"
-          @credentials="login" @verify="verify" @cancel="cancelChallenge" />
+        <LoginAdmin
+          v-if="!offline"
+          :submitting="authBusy"
+          :step="challengeId ? 'second-factor' : 'credentials'"
+          :error="authError"
+          @credentials="login"
+          @verify="verify"
+          @cancel="cancelChallenge"
+        />
       </div>
       <template v-else>
         <p v-if="authError" role="alert">{{ authError }}</p>
         <KeepAlive :key="sessionKey ?? undefined">
-          <ReservationCalendar v-if="view === 'calendar'" :read-only="session.role !== 'admin'" :schedule="schedule" />
+          <ReservationCalendar
+            v-if="view === 'calendar'"
+            :read-only="session.role !== 'admin'"
+            :schedule="schedule"
+          />
           <MenuAdmin v-else-if="view === 'menu' && session.role === 'admin'" />
-          <ScheduleAdmin v-else-if="view === 'schedule'" v-model:schedule="schedule"
-            :admin="session.role === 'admin'" :schedule-error="scheduleError" @reload="loadSchedule" />
+          <ScheduleAdmin
+            v-else-if="view === 'schedule'"
+            v-model:schedule="schedule"
+            :admin="session.role === 'admin'"
+            :schedule-error="scheduleError"
+            @reload="loadSchedule"
+          />
         </KeepAlive>
       </template>
     </main>
@@ -142,13 +201,30 @@ watch(view, () => {
   margin-inline: auto;
   background: var(--bg);
   color: var(--ink);
-  font: 15px/1.4 system-ui, sans-serif;
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
 }
-.service-shell button:disabled { opacity: .48; cursor: default; }
-.service-shell * { box-sizing: border-box; }
-.service-shell :is(h1, h2) { margin: 0; font: 600 28px/1.2 Georgia, serif; }
-.service-shell h2 { font-size: 21px; }
-.service-shell :focus-visible { outline: 3px solid #a75c15; outline-offset: 2px; }
+.service-shell button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.service-shell * {
+  box-sizing: border-box;
+}
+.service-shell :is(h1, h2) {
+  margin: 0;
+  font:
+    600 28px/1.2 Georgia,
+    serif;
+}
+.service-shell h2 {
+  font-size: 21px;
+}
+.service-shell :focus-visible {
+  outline: 3px solid #a75c15;
+  outline-offset: 2px;
+}
 .service-top {
   position: sticky;
   top: 0;
@@ -161,14 +237,38 @@ watch(view, () => {
   padding: calc(5px + var(--safe-top)) calc(16px + var(--safe-right)) 5px calc(16px + var(--safe-left));
   background: #103e36;
   color: white;
-  font: 19px Georgia, serif;
+  font:
+    19px Georgia,
+    serif;
 }
-.service-header > strong { font-weight: 400; }
-.monogram { font: italic 20px Georgia, serif; padding: 5px; border: 1px solid #e7c590; border-radius: 50%; color: #f5d4a1; }
-.service-main { flex: 1; width: min(100%, 920px); margin-inline: auto; padding: 16px calc(16px + var(--safe-right)) 16px calc(16px + var(--safe-left)); }
-.service-main:last-child { padding-bottom: calc(16px + var(--safe-bottom)); }
-.login-panel { max-width: 34rem; margin-inline: auto; }
-.login-panel h1 { margin-bottom: 1rem; }
+.service-header > strong {
+  font-weight: 400;
+}
+.monogram {
+  font:
+    italic 20px Georgia,
+    serif;
+  padding: 5px;
+  border: 1px solid #e7c590;
+  border-radius: 50%;
+  color: #f5d4a1;
+}
+.service-main {
+  flex: 1;
+  width: min(100%, 920px);
+  margin-inline: auto;
+  padding: 16px calc(16px + var(--safe-right)) 16px calc(16px + var(--safe-left));
+}
+.service-main:last-child {
+  padding-bottom: calc(16px + var(--safe-bottom));
+}
+.login-panel {
+  max-width: 34rem;
+  margin-inline: auto;
+}
+.login-panel h1 {
+  margin-bottom: 1rem;
+}
 .service-shell .service-main dialog {
   max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 24px);
   max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 16px);
@@ -201,10 +301,29 @@ watch(view, () => {
   font-weight: 550;
   text-decoration: none;
 }
-.service-nav a[aria-current="page"] { color: var(--ink); background: var(--mint); }
-.account { position: relative; margin-inline-start: auto; font: 14px/1.4 system-ui, sans-serif; }
-.account summary { display: grid; width: 44px; height: 44px; place-items: center; cursor: pointer; border-radius: 22px; background: #ffffff19; }
-.account summary::-webkit-details-marker { display: none; }
+.service-nav a[aria-current='page'] {
+  color: var(--ink);
+  background: var(--mint);
+}
+.account {
+  position: relative;
+  margin-inline-start: auto;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+}
+.account summary {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 22px;
+  background: #ffffff19;
+}
+.account summary::-webkit-details-marker {
+  display: none;
+}
 .account-menu {
   position: absolute;
   z-index: 3;
@@ -222,22 +341,58 @@ watch(view, () => {
   border-radius: var(--control-radius);
   box-shadow: 0 8px 20px #172f2529;
 }
-.account-menu button { min-height: var(--control-height); padding-inline: 10px; border: 1px solid var(--line); border-radius: var(--control-radius); color: inherit; background: var(--bg); cursor: pointer; }
-.install-help { margin: 0; line-height: 1.5; }
+.account-menu button {
+  min-height: var(--control-height);
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  color: inherit;
+  background: var(--bg);
+  cursor: pointer;
+}
+.install-help {
+  margin: 0;
+  line-height: 1.5;
+}
 @media (min-width: 960px) and (min-height: 680px) and (display-mode: browser) {
-  .service-shell { width: min(100% - 32px, 920px); min-height: calc(100dvh - 32px); margin-block: 16px; border: 1px solid var(--line); border-radius: 25px; }
-  .service-header { border-radius: 24px 24px 0 0; }
-  .service-nav { border-radius: 0 0 24px 24px; }
+  .service-shell {
+    width: min(100% - 32px, 920px);
+    min-height: calc(100dvh - 32px);
+    margin-block: 16px;
+    border: 1px solid var(--line);
+    border-radius: 25px;
+  }
+  .service-header {
+    border-radius: 24px 24px 0 0;
+  }
+  .service-nav {
+    border-radius: 0 0 24px 24px;
+  }
 }
 @media (max-height: 520px) {
-  .service-top { position: static; }
-  .service-nav a { flex-direction: row; min-height: var(--control-height); }
+  .service-top {
+    position: static;
+  }
+  .service-nav a {
+    flex-direction: row;
+    min-height: var(--control-height);
+  }
 }
 @media (display-mode: standalone) {
-  .service-header,.service-nav { padding-inline: max(var(--safe-left), 1rem, (100% - 888px)/2) max(var(--safe-right), 1rem, (100% - 888px)/2); }
+  .service-header,
+  .service-nav {
+    padding-inline: max(var(--safe-left), 1rem, (100% - 888px)/2)
+      max(var(--safe-right), 1rem, (100% - 888px)/2);
+  }
 }
-.connection { background: var(--amber); padding: .7rem; }
-.connection button { text-decoration: underline; min-height: var(--control-height); }
+.connection {
+  background: var(--amber);
+  padding: 0.7rem;
+}
+.connection button {
+  text-decoration: underline;
+  min-height: var(--control-height);
+}
 .update {
   display: flex;
   flex-wrap: wrap;
@@ -246,5 +401,11 @@ watch(view, () => {
   gap: 4px 12px;
   padding: 5px calc(10px + var(--safe-right)) 5px calc(10px + var(--safe-left));
 }
-.update button { color: var(--pine); background: white; border: 1px solid var(--control-border); border-radius: var(--control-radius); padding-inline: 12px; }
+.update button {
+  color: var(--pine);
+  background: white;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  padding-inline: 12px;
+}
 </style>

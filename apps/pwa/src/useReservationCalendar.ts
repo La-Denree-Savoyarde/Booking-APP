@@ -1,16 +1,19 @@
 import { computed, onBeforeUnmount, onDeactivated, onActivated, ref, watch } from 'vue'
 import { createDayCache } from './dayCache'
 import { bookingError } from './reservations'
+import { useMinuteClock } from '../../../packages/shared/useMinuteClock'
 import { monthStart, restaurantToday, shiftDay, shiftMonth, weekday } from '../../../packages/shared/dates'
 
 export function useReservationCalendar() {
-  const today = ref(restaurantToday())
+  const { now } = useMinuteClock()
+  const today = ref(restaurantToday(now.value))
   const day = ref(today.value)
   const cache = createDayCache()
   const sync = computed(() => cache.entries.get(day.value)?.readAt)
   const online = ref(navigator.onLine)
   const foreground = ref(!document.hidden)
   const failure = ref('')
+  const failedDays = ref(new Set<string>())
   const loading = ref(false)
   const revision = ref(0)
   const serviceMode = ref(false)
@@ -61,6 +64,7 @@ export function useReservationCalendar() {
       force = false
       loading.value = true
       failure.value = ''
+      failedDays.value.clear()
       async function loadDays() {
         while (active && queue.length) {
           const date = queue.shift()!
@@ -68,6 +72,7 @@ export function useReservationCalendar() {
             await cache.read(date, fresh)
           } catch (cause) {
             if (!active) return
+            failedDays.value.add(date)
             failure.value = bookingError(cause)
             if (cause instanceof Error && 'status' in cause && [401, 403, 429].includes(Number(cause.status)))
               queue.length = 0
@@ -79,9 +84,7 @@ export function useReservationCalendar() {
     },
     { immediate: true },
   )
-  let midnight: number
   function resume() {
-    window.clearTimeout(midnight)
     foreground.value = !document.hidden
     online.value = navigator.onLine
     if (!visible.value || !foreground.value) return
@@ -89,18 +92,15 @@ export function useReservationCalendar() {
     if (day.value === today.value) day.value = current
     today.value = current
     revision.value++
-    midnight = window.setTimeout(checkDay, 60000 - (Date.now() % 60000))
   }
-  function checkDay() {
-    if (today.value !== restaurantToday()) resume()
-    else midnight = window.setTimeout(checkDay, 60000 - (Date.now() % 60000))
-  }
+  watch(now, (current) => {
+    if (today.value !== restaurantToday(current)) resume()
+  })
   function reconnect() {
     force = true
     resume()
   }
   function pause() {
-    window.clearTimeout(midnight)
     window.removeEventListener('online', reconnect)
     window.removeEventListener('offline', resume)
     document.removeEventListener('visibilitychange', resume)
@@ -122,12 +122,14 @@ export function useReservationCalendar() {
     resume()
   })
   return {
+    now,
     day,
     today,
     cache,
     sync,
     online,
     failure,
+    failedDays,
     loading,
     revision,
     serviceMode,

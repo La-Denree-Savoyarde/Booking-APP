@@ -15,13 +15,20 @@ export const validSectionName = (name: string) =>
 // they can be grouped from the public menu response alone.
 export function sectionRecordInput(name: string): MenuItemInput {
   return {
-    title: name, description: sectionRecord, price_cents: 1, is_visible: false,
+    title: name,
+    description: sectionRecord,
+    price_cents: 1,
+    is_visible: false,
     display_order: sectionRecordOrder,
   }
 }
 
 export function sectionRecordName(item: MenuItem) {
-  if (item.display_order === sectionRecordOrder && item.price_cents === 1 && item.description === sectionRecord) {
+  if (
+    item.display_order === sectionRecordOrder &&
+    item.price_cents === 1 &&
+    item.description === sectionRecord
+  ) {
     const name = cleanSectionName(item.title)
     if (validSectionName(name)) return name
   }

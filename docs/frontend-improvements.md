@@ -1,5 +1,7 @@
 # Frontend improvements
 
+For the 17 December update, see the [backend handoff and compatibility checklist](./backend-handoff.md). The results below describe the earlier release.
+
 **14 December 2026 · Public website and staff PWA**
 
 This update keeps the public URLs, French and English journeys, staff roles and existing OVH deployment targets. All application changes are in the frontend repository. The local checks used simulated API responses and test data.

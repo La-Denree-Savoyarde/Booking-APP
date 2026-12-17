@@ -35,9 +35,14 @@ export default defineConfig(({ mode }) => ({
         id: '/',
         start_url: '/',
         scope: '/',
-        icons: [{ src: '/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }, ...[192, 512].map(size => ({
-          src: '/icon-' + size + '.png', sizes: size + 'x' + size, type: 'image/png',
-        }))],
+        icons: [
+          { src: '/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ...[192, 512].map((size) => ({
+            src: '/icon-' + size + '.png',
+            sizes: size + 'x' + size,
+            type: 'image/png',
+          })),
+        ],
         display: 'standalone',
         theme_color: '#103e36',
         background_color: '#f6f6ef',

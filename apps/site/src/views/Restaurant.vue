@@ -46,11 +46,10 @@ async function load() {
   try {
     if (route.meta.page === 'dishes') {
       const data = await listPublicMenu(controller.signal)
-      if (id === revision) synced.dishes = Date.now()
-      if (id === revision)
+      if (id === revision) {
+        synced.dishes = Date.now()
         items.value = data
-          .filter((x) => x.is_visible)
-          .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
+      }
     } else if (route.meta.page === 'home') {
       const data = await getSchedule(controller.signal)
       if (id === revision) {

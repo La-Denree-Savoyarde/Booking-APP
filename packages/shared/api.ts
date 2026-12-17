@@ -1,6 +1,8 @@
+import { isDay, isTime } from './dates'
+
 export type OpeningSlot = { day_of_week: number; open_time: string; close_time: string }
 export type ClosureInput = { start_date: string; end_date: string; reason: string }
-export type Closure = ClosureInput & { id: string }
+export type Closure = { start_date: string; end_date: string; reason?: string | null; id?: string }
 export type PublicSchedule = {
   services_by_day?: Record<string, string[]>
   is_open?: boolean
@@ -108,37 +110,53 @@ export function isSlot(slot: OpeningSlot) {
     Number.isInteger(slot?.day_of_week) &&
     slot.day_of_week >= 0 &&
     slot.day_of_week < 7 &&
-    typeof slot.open_time === 'string' &&
-    typeof slot.close_time === 'string'
+    isTime(slot.open_time) &&
+    isTime(slot.close_time) &&
+    slot.open_time < slot.close_time
   )
 }
 
 export function isClosure(value: Closure) {
   return (
-    typeof value?.start_date === 'string' &&
-    typeof value.end_date === 'string' &&
+    isDay(value?.start_date) &&
+    isDay(value.end_date) &&
+    value.start_date <= value.end_date &&
+    (value.id === undefined || (typeof value.id === 'string' && value.id.trim().length > 0)) &&
     (value.reason == null || typeof value.reason === 'string')
   )
 }
 
+function parseServices(value: unknown): PublicSchedule['services_by_day'] {
+  if (value == null) return undefined
+  if (typeof value !== 'object') throw new Error('Les horaires reçus sont invalides.')
+  const result: Record<string, string[]> = {}
+  for (const [day, times] of Object.entries(value)) {
+    if (!/^[0-6]$/.test(day) || (times !== null && (!Array.isArray(times) || !times.every(isTime)))) {
+      throw new Error('Les horaires reçus sont invalides.')
+    }
+    // An explicit empty day must not reactivate the legacy weekly hours.
+    result[day] = [...new Set<string>(times ?? [])].sort()
+  }
+  return result
+}
+
 export async function getSchedule(signal?: AbortSignal): Promise<PublicSchedule> {
   const data = await request<PublicSchedule>('/schedule/status', 'GET', undefined, true, signal)
-  const services = data?.services_by_day
+  const services = parseServices(data?.services_by_day)
   if (
     !data ||
     typeof data !== 'object' ||
     (data.weekly_hours != null && (!Array.isArray(data.weekly_hours) || !data.weekly_hours.every(isSlot))) ||
     (data.upcoming_closures != null &&
       (!Array.isArray(data.upcoming_closures) || !data.upcoming_closures.every(isClosure))) ||
-    (services != null &&
-      (typeof services !== 'object' ||
-        !Object.values(services).every(
-          (times) =>
-            times == null || (Array.isArray(times) && times.every((time) => typeof time === 'string')),
-        ))) ||
     (!('weekly_hours' in data) && !services)
   ) {
     throw new Error('Les horaires reçus sont invalides.')
   }
-  return { ...data, weekly_hours: data.weekly_hours ?? [], upcoming_closures: data.upcoming_closures ?? [] }
+  return {
+    ...data,
+    services_by_day: services,
+    weekly_hours: data.weekly_hours ?? [],
+    upcoming_closures: data.upcoming_closures ?? [],
+  }
 }

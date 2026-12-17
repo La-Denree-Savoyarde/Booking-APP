@@ -5,32 +5,101 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
-  font: 100%/1.45 system-ui, sans-serif;
+  font:
+    100%/1.45 system-ui,
+    sans-serif;
   -webkit-text-size-adjust: 100%;
   scroll-padding-block: calc(5rem + var(--safe-top)) calc(6rem + var(--safe-bottom));
 }
-*, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; }
-button, select, textarea, input { font: inherit; color: inherit; }
-button { border: none; padding: 0; background: none; cursor: pointer; }
-button, a { touch-action: manipulation; }
-button:disabled { cursor: default; }
-img { max-width: 100%; }
-h1, h2, h3, legend { text-wrap: balance; }
-p { text-wrap: pretty; }
-:where(h1,h2,h3,p,a,strong,button) { overflow-wrap: anywhere; }
-:where(input, textarea):user-invalid { outline: 2px solid #99221f; }
-:where(button,summary,a,input,select,textarea):focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
-:root.keyboard :is(.dock,.service-nav) { display: none; }
-@media (pointer:coarse) {
-  input:not([type=checkbox],[type=radio]), select, textarea { font-size: max(16px,1em); }
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
-@media (prefers-reduced-motion:no-preference) {
-  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+body {
+  margin: 0;
 }
-@media (prefers-reduced-motion:reduce) {
-  *,*::before,*::after { scroll-behavior: auto !important; animation-duration: 0s !important; transition-duration: 0s !important; }
+button,
+select,
+textarea,
+input {
+  font: inherit;
+  color: inherit;
 }
-details > div[popover] { position: fixed !important; inset: auto; margin: 0; border: 0; max-height: 65dvh; overflow-y: auto; }
-details > div[popover]:not(:popover-open) { display: none !important; }
-a[hreflang] { display: inline-grid; place-items: center; min-width: var(--control-height); min-height: var(--control-height); }
+button {
+  border: none;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+button,
+a {
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: default;
+}
+img {
+  max-width: 100%;
+}
+h1,
+h2,
+h3,
+legend {
+  text-wrap: balance;
+}
+p {
+  text-wrap: pretty;
+}
+:where(h1, h2, h3, p, a, strong, button) {
+  overflow-wrap: anywhere;
+}
+:where(input, textarea):user-invalid {
+  outline: 2px solid #99221f;
+}
+:where(button, summary, a, input, select, textarea):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+:root.keyboard :is(.dock, .service-nav) {
+  display: none;
+}
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 160ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+  }
+}
+details > div[popover] {
+  position: fixed !important;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  max-height: 65dvh;
+  overflow-y: auto;
+}
+details > div[popover]:not(:popover-open) {
+  display: none !important;
+}
+a[hreflang] {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+}

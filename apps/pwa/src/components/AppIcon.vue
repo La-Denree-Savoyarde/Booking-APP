@@ -1,9 +1,17 @@
 <script setup lang="ts">
 import Icon from '../../../../packages/shared/Icon.vue'
 import {
-  addOutline, calendarClearOutline, calendarOutline, chevronBackOutline,
-  chevronDownOutline, chevronForwardOutline, closeOutline, imageOutline, personOutline,
-  restaurantOutline, timeOutline,
+  addOutline,
+  calendarClearOutline,
+  calendarOutline,
+  chevronBackOutline,
+  chevronDownOutline,
+  chevronForwardOutline,
+  closeOutline,
+  imageOutline,
+  personOutline,
+  restaurantOutline,
+  timeOutline,
 } from 'ionicons/icons'
 
 const icons = {
@@ -28,5 +36,9 @@ defineProps<{ name: keyof typeof icons }>()
 </template>
 
 <style scoped>
-.app-icon { width: 19px; height: 19px; flex: none; }
+.app-icon {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
 </style>

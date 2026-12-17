@@ -11,5 +11,6 @@ export const locality = postalCode + ' ' + town
 export const visitingAddress = address + ', ' + locality + ', France'
 export const email = 'contact@ladenreesavoyarde.fr'
 export const coordinates = { latitude: 46.37015, longitude: 6.327449 }
-export const directions = 'https://www.google.com/maps/dir/?api=1&destination=' +
+export const directions =
+  'https://www.google.com/maps/dir/?api=1&destination=' +
   encodeURIComponent([coordinates.latitude, coordinates.longitude].join(','))

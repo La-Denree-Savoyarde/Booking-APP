@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "typecheck": "node ../../scripts/images.mjs site --if-missing && vue-tsc --noEmit",
     "dev": "node ../../scripts/images.mjs site && vite",
     "build": "node ../../scripts/images.mjs site && vue-tsc --noEmit && vite build && node prerender.mjs && node verify-build.mjs",
     "preview": "vite preview"

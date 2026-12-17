@@ -2,6 +2,10 @@
 
 Le dépôt contient deux applications Vue 3 avec Vue Router, TypeScript, Vite et les icônes Ionicons. Les maquettes et le brief sont dans [docs](./docs).
 
+[Carte du front, points d’entrée et tests par fonctionnalité](./AGENTS.md) · `pnpm graph booking.ts` affiche les dépendances d’un fichier.
+
+[Backend handoff in English — API requests, response examples, validation rules and compatibility checks](./docs/backend-handoff.md)
+
 [Détail des améliorations du front et des vérifications, en anglais](./docs/frontend-improvements.md)
 
 | Application | Développement | Contenu |
@@ -28,7 +32,9 @@ try { pnpm build } finally { Remove-Item Env:PRERENDER_OFFLINE }
 pnpm test:e2e
 ```
 
-- **Contrôles** — `pnpm check` lance ESLint, Knip, Prettier et les tests unitaires. `pnpm format` formate les modules et les tests listés dans `package.json`. Le formatage est introduit progressivement pour limiter les changements dans le code existant.
+- `pnpm check` lance ESLint, Knip, Prettier, TypeScript sur les deux applications, la vérification de la carte et les tests unitaires. Sur un dépôt neuf, la vérification des types génère les images du site si leur manifeste manque.
+- `pnpm format` formate les sources, les scripts, les fichiers de configuration et les tests du front. Les fichiers générés sont exclus.
+- `pnpm check:graph` vérifie les chemins, les flèches et les tests cités dans [la carte du front](AGENTS.md). Il vérifie aussi la compilation des modèles Vue et détecte les cycles entre modules à l’exécution.
 - **Compilation** — `PRERENDER_OFFLINE=1` génère les pages statiques sans charger les horaires ni la carte. Cette option concerne seulement le prérendu. Le navigateur utilise toujours l’adresse d’API configurée à la compilation.
 - **Navigateurs** — Pour installer les moteurs, lancer `pnpm exec playwright install chromium firefox webkit`. Les tests simulent les réponses API et Turnstile. Les trois serveurs locaux utilisent les ports 5393 à 5395. En cas de conflit, définir `PW_BASE_PORT` pour déplacer les trois ports ensemble.
 - **Rendu** — `pnpm test:visual` compare le formulaire en développement et après compilation, puis les actions du calendrier avant et après navigation, aux largeurs 320, 390, 768 et 1440 px. Les captures en échec sont jointes aux traces. Ces comparaisons font aussi partie de `pnpm test:e2e`.
@@ -48,7 +54,9 @@ Sur l’écran de connexion, saisir l’identifiant `admin` ou `employee` et le 
 
 Après connexion, la barre du bas donne accès aux réservations et aux horaires. La carte est réservée au compte administrateur. L’icône de compte en haut à droite permet de consulter son rôle et de se déconnecter. Les liens utilisent Vue Router avec fragment.
 
-Le calendrier charge en priorité le jour sélectionné, puis les dates voisines de la semaine ou du mois, avec quatre lectures simultanées au maximum. Les données restent en mémoire pendant la session et sont réutilisées pendant une minute. Utiliser Actualiser pour récupérer les nouvelles demandes. L’administrateur peut créer une réservation téléphonique confirmée, confirmer une demande ou annuler une réservation. L’employé conserve la lecture seule dans le panneau. Les tables déjà attribuées sont affichées.
+Le calendrier charge en priorité le jour sélectionné, puis les dates voisines de la semaine ou du mois, avec quatre lectures simultanées au maximum. Les données restent en mémoire pendant la session et sont réutilisées pendant une minute. Utiliser Actualiser pour récupérer les nouvelles demandes. Si la lecture échoue, les derniers chiffres connus restent visibles avec leur heure de lecture. Sans données, les compteurs restent masqués.
+
+L’administrateur peut créer une réservation téléphonique confirmée, confirmer une demande ou annuler une réservation en attente, confirmée ou installée. Une réservation terminée reste dans les totaux sans pouvoir être annulée. Si un créneau expire pendant une saisie téléphonique, le personnel doit choisir un autre service. L’employé conserve la lecture seule dans le panneau. Les tables déjà attribuées sont affichées.
 
 La carte charge les plats visibles et masqués depuis le serveur. L’administrateur peut ajouter, modifier, masquer, publier ou supprimer un plat après confirmation. Les prix sont saisis en euros, puis envoyés en centimes. Le serveur enregistre le plat et applique la visibilité choisie sur le site public.
 
@@ -89,7 +97,7 @@ Les congés sont publiés sur le site. Le calendrier accepte un glissement ou de
 
 ### Réservation publique et Cloudflare Turnstile
 
-Le formulaire public est accessible sur `/reserver/`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services par défaut sont 12 h et 13 h 30. Si l’heure choisie est passée au retour sur la page ou au moment de valider, le client doit choisir un nouveau créneau. Ses coordonnées sont conservées.
+Le formulaire public est accessible sur `/reserver/`. Il envoie la demande et le jeton Turnstile à `POST /api/v1/bookings`. Les services par défaut sont 12 h et 13 h 30. Le formulaire recalcule les créneaux à chaque minute visible, au retour sur la page et à la validation. Si l’heure choisie est passée, le client doit choisir un nouveau créneau. Ses coordonnées sont conservées.
 
 Le site et la PWA utilisent automatiquement services_by_day de /schedule/status (0 = dimanche, 6 = samedi). Une liste vide indique une journée sans service. Les fermetures exceptionnelles restent prioritaires. En absence de ce champ, le comportement historique reste actif et VITE_INTERVAL_SERVICES=true permet de tester les services calculés à partir des plages horaires.
 

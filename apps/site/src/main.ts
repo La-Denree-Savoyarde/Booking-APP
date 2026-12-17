@@ -15,7 +15,14 @@ if (location.hash.startsWith('#/')) {
 const restaurant = () => import('./views/Restaurant.vue')
 const booking = () => import('./views/PublicBooking.vue')
 const siteInformation = () => import('./views/SiteInformation.vue')
-const publicViews = { home: restaurant, dishes: restaurant, faq: restaurant, booking, legal: siteInformation, privacy: siteInformation }
+const publicViews = {
+  home: restaurant,
+  dishes: restaurant,
+  faq: restaurant,
+  booking,
+  legal: siteInformation,
+  privacy: siteInformation,
+}
 const router = createRouter({
   scrollBehavior(to, from, saved) {
     if (saved) return saved
@@ -23,7 +30,7 @@ const router = createRouter({
   },
   history: createWebHistory(),
   routes: [
-    ...publicPaths.map(route => ({ ...route, component: publicViews[route.meta.page] })),
+    ...publicPaths.map((route) => ({ ...route, component: publicViews[route.meta.page] })),
     { path: '/cancel/:token', meta: { page: 'cancel' }, component: booking },
     { path: '/en/cancel/:token', meta: { page: 'cancel' }, component: booking },
     { path: '/lieu', alias: '/acces', redirect: '/#visit-title' },
@@ -42,22 +49,29 @@ router.afterEach((route, previous, failure) => {
       main?.focus({ preventScroll: true })
     })
   }
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', route.meta.page === 'home' ? '#372319' : '#f5eddf')
-  document.head.querySelectorAll('title,meta[name=description],meta[name=robots],meta[name=referrer],meta[property^="og:"],meta[name^="twitter:"],link[rel=canonical],link[hreflang],script[type="application/ld+json"]').forEach(node => node.remove())
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', route.meta.page === 'home' ? '#372319' : '#f5eddf')
+  document.head
+    .querySelectorAll(
+      'title,meta[name=description],meta[name=robots],meta[name=referrer],meta[property^="og:"],meta[name^="twitter:"],link[rel=canonical],link[hreflang],script[type="application/ld+json"]',
+    )
+    .forEach((node) => node.remove())
   document.head.insertAdjacentHTML('beforeend', head(route.meta.page as Page | 'cancel', lang))
 })
 // Booking and cancellation have deliberately different no-JS fallbacks.
 const initial = document.getElementById('public-data')
 const bootstrap = initial?.dataset.path === location.pathname ? createSSRApp : createApp
 const app = bootstrap({
-  render: () => h(RouterView, undefined, {
-    default: ({ Component, route }: { Component: Component; route: RouteLocationNormalizedLoaded }) =>
-      Component && h(Component, { key: route.params.token || undefined }),
-  }),
+  render: () =>
+    h(RouterView, undefined, {
+      default: ({ Component, route }: { Component: Component; route: RouteLocationNormalizedLoaded }) =>
+        Component && h(Component, { key: route.params.token || undefined }),
+    }),
 })
 app.use(router)
 router.isReady().then(() => {
   const root = document.getElementById('app')!
   app.mount(root)
-  root.setAttribute('data-v-app','')
+  root.setAttribute('data-v-app', '')
 })

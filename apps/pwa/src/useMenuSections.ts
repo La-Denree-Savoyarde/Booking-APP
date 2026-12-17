@@ -1,5 +1,6 @@
 import { computed, ref, type Ref } from 'vue'
-import { categories, categoryOf, customSectionKey } from '../../../packages/shared/menuOrder'
+import { categories, categoryOf, customSectionKey, groupMenu } from '../../../packages/shared/menuOrder'
+import { normalizeSearch } from '../../../packages/shared/search'
 import type { MenuItem } from './menuApi'
 
 export function useMenuSections(items: Ref<MenuItem[] | undefined>) {
@@ -11,26 +12,17 @@ export function useMenuSections(items: Ref<MenuItem[] | undefined>) {
   const rubric = ref('')
   const search = ref('')
   const visibility = ref('all')
-  const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
   const filteredItems = computed(() => {
-    const query = normalize(search.value.trim())
+    const query = normalizeSearch(search.value.trim())
     return (items.value ?? []).filter(
       (item) =>
         (visibility.value === 'all' || item.is_visible === (visibility.value === 'visible')) &&
         (!rubric.value || (categoryOf(item) ?? 'À classer') === rubric.value) &&
-        normalize(item.title + ' ' + (item.description ?? '')).includes(query),
+        normalizeSearch(item.title + ' ' + (item.description ?? '')).includes(query),
     )
   })
 
-  const groups = computed(() =>
-    [...sectionOptions.value, { key: undefined, name: 'À classer' }]
-      .map(({ key, name }) => ({
-        category: key,
-        label: name,
-        entries: filteredItems.value.filter((item) => categoryOf(item) === key),
-      }))
-      .filter((group) => group.entries.length),
-  )
+  const groups = computed(() => groupMenu(filteredItems.value, sectionOptions.value, 'À classer'))
   function uniqueSectionKey(name: string) {
     const key = customSectionKey(name)
     const usedNames = [

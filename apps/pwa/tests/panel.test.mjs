@@ -1,9 +1,40 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { categoryOf, customSectionKey, moveOrders, nextOrder } from '../../../packages/shared/menuOrder.ts'
+import {
+  categoryOf,
+  customSectionKey,
+  groupMenu,
+  moveOrders,
+  nextOrder,
+  sortItems,
+} from '../../../packages/shared/menuOrder.ts'
 import { hasOverlap, overlappingClosures, scheduleForDate } from '../src/schedule.ts'
 
 const item = (id, display_order) => ({ id, display_order })
+
+test('la carte conserve l’ordre des rubriques, les rangs égaux et les plats sans rubrique', () => {
+  const items = [
+    item('ancien', 0),
+    item('tarte', 103_000_000),
+    item('fondue', 104_000_000),
+    item('soupe', 100_000_001),
+    item('salade', 100_000_000),
+    item('terrine', 100_000_000),
+    { ...item('jour', 105_000_000), customSection: 'Midi' },
+  ]
+  const groups = groupMenu(sortItems(items))
+  assert.deepEqual(
+    groups.map((g) => [g.name, g.dishes.map((d) => d.id)]),
+    [
+      ['Entrées', ['salade', 'terrine', 'soupe']],
+      ['Les fondues', ['fondue']],
+      ['Desserts', ['tarte']],
+      ['Midi', ['jour']],
+      ['Autres propositions', ['ancien']],
+    ],
+  )
+  assert.equal(items[1].id, 'tarte')
+})
 
 test('chaque plage inclut ses deux bornes et laisse les anciens rangs hors rubrique', () => {
   const ranges = [
@@ -33,7 +64,10 @@ test('monter ou descendre préserve les autres rubriques et les anciens rangs', 
   const a = item('a', 100_000_002)
   const b = item('b', 100_000_008)
   const items = [item('old', 0), a, b, item('c', 101_000_000)]
-  const expected = [{ entry: b, order: a.display_order }, { entry: a, order: b.display_order }]
+  const expected = [
+    { entry: b, order: a.display_order },
+    { entry: a, order: b.display_order },
+  ]
   assert.deepEqual(moveOrders(items, 'a', 1), expected)
   assert.deepEqual(moveOrders(items, 'b', -1), expected)
   assert.deepEqual(moveOrders(items, 'b', 1), [])

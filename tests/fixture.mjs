@@ -63,6 +63,7 @@ export const fixture = async (page, options = {}) => {
     if (state.expired) return route.fulfill({ status: 401, json: {} })
     if (path === '/auth/me') return send({ role: state.role, user_id: 'mock' })
     if (path === '/schedule/status') {
+      state.scheduleReads = (state.scheduleReads ?? 0) + 1
       if (state.breakHours) return route.abort()
       return send({
         weekly_hours: state.hours,
@@ -110,7 +111,7 @@ export const fixture = async (page, options = {}) => {
     if (path === '/bookings/mock') return route.fulfill({ status: 204 })
     if (path === '/admin/schedule/hours') return send({ slots: req.postDataJSON().slots })
     if (path === '/staff/bookings/demo') {
-      state.status = 'confirmed'
+      state.status = req.postDataJSON().status
       return send({ id: 'demo', booking_date: date, status: state.status })
     }
     if (path === '/staff/bookings') {

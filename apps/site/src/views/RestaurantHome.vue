@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, toRef } from 'vue'
+import { computed, nextTick, ref, toRef } from 'vue'
+import { useMinuteClock } from '../../../../packages/shared/useMinuteClock'
 import { calendarOutline, navigateOutline } from 'ionicons/icons'
 import { offSeasonEnd, seasonEnd, seasonBoundary } from '../../../../packages/shared/season'
 import { shiftDay, weekday } from '../../../../packages/shared/dates'
 import type { PublicSchedule } from '../../../../packages/shared/api'
 import { synced } from '../snapshot'
 import { availability, season } from '../availability'
+import { timeLabel } from '../bookingLabels'
 import { address as restaurantAddress, coordinates, directions, locality, phone } from '../contact'
 import { faq } from '../seo'
 import { t, english, pathFor } from '../publicLanguage'
@@ -57,52 +59,39 @@ const week = computed(() =>
         intervals.push({ start: slot.open_time, end: slot.close_time })
       }
     }
-    return { label, intervals }
+    return { label, intervals, sittings: schedule.value?.services_by_day?.[index] ?? [] }
   }),
 )
-const now = ref(new Date(props.updated ?? (import.meta.env.SSR ? Date.now() : (synced.home ?? Date.now()))))
-let clock: number
-function updateDay() {
-  window.clearInterval(clock)
-  if (document.hidden) return
-  now.value = new Date()
-  clock = window.setInterval(() => {
-    now.value = new Date()
-  }, 60000)
-}
-onMounted(() => {
-  updateDay()
-  document.addEventListener('visibilitychange', updateDay)
-})
-onUnmounted(() => {
-  window.clearInterval(clock)
-  document.removeEventListener('visibilitychange', updateDay)
-})
+const { now } = useMinuteClock(props.updated ?? (import.meta.env.SSR ? undefined : synced.home))
 const dates = computed(() => availability(schedule.value, now.value))
 const dailyHours = computed(() => {
   if (!schedule.value) return ''
-  const { opening, today, closed } = dates.value
+  const { opening, first, times, today, closed } = dates.value
   if (closed?.end_date === offSeasonEnd) return t('Fermé pour la saison.', 'Closed for the season.')
   const prefix = closed
     ? t('Fermeture exceptionnelle jusqu’au ', 'Exceptionally closed through ') +
       formatDate(closed.end_date) +
       '. '
     : ''
+  // A published sitting does not imply a closing time.
+  if (first && (!opening || first < opening)) {
+    const day = first === today ? t('Aujourd’hui', 'Today') : formatDate(first)
+    return prefix + day + t(' · Prochain service à ', ' · Next sitting at ') + timeLabel(times(first)[0])
+  }
   if (!opening) return prefix || season(today)
   const intervals = week.value[weekday(opening)].intervals
-  const hour = (s: string) => (english.value ? s : s.replace(/:00$/, ' h').replace(':', ' h '))
   if (opening === today)
     return (
       t('Aujourd’hui', 'Today') +
       ' · ' +
-      intervals.map((slot) => hour(slot.start) + ' – ' + hour(slot.end)).join(' · ')
+      intervals.map((slot) => timeLabel(slot.start) + ' – ' + timeLabel(slot.end)).join(' · ')
     )
   return (
     (prefix || t('Fermé aujourd’hui · ', 'Closed today · ')) +
     t('Prochaine ouverture le ', 'Next opening ') +
     formatDate(opening) +
     t(' à ', ' at ') +
-    hour(intervals[0].start)
+    timeLabel(intervals[0].start)
   )
 })
 function formatDate(date: string) {
@@ -302,7 +291,9 @@ function formatDate(date: string) {
             <dt>{{ day.label }}</dt>
             <dd>
               {{
-                day.intervals.map((slot) => slot.start + ' – ' + slot.end).join(' · ') || t('Fermé', 'Closed')
+                day.intervals.map((slot) => slot.start + ' – ' + slot.end).join(' · ') ||
+                day.sittings.join(' · ') ||
+                t('Fermé', 'Closed')
               }}
             </dd>
           </div>

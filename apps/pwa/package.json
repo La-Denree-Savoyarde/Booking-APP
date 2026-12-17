@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "typecheck": "vue-tsc --noEmit",
     "dev": "node ../../scripts/images.mjs pwa && vite",
     "build": "node ../../scripts/images.mjs pwa && vue-tsc --noEmit && vite build",
     "preview": "vite preview",

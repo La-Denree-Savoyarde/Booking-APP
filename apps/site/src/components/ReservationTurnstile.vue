@@ -1,12 +1,15 @@
 <script lang="ts">
 type Turnstile = {
-  render: (element: HTMLElement, options: {
-    sitekey: string
-    callback: (token: string) => void
-    'expired-callback': () => void
-    'error-callback': () => void
-    'timeout-callback': () => void
-  }) => string
+  render: (
+    element: HTMLElement,
+    options: {
+      sitekey: string
+      callback: (token: string) => void
+      'expired-callback': () => void
+      'error-callback': () => void
+      'timeout-callback': () => void
+    },
+  ) => string
   remove: (id: string) => void
 }
 
@@ -14,7 +17,7 @@ let pending: Promise<Turnstile> | undefined
 function loadWidget() {
   const browser = window as Window & { turnstile?: Turnstile }
   if (browser.turnstile) return Promise.resolve(browser.turnstile)
-  return pending ??= new Promise<Turnstile>((resolve, reject) => {
+  return (pending ??= new Promise<Turnstile>((resolve, reject) => {
     const script = document.createElement('script')
     const fail = () => {
       script.remove()
@@ -23,9 +26,9 @@ function loadWidget() {
     }
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
     script.onerror = fail
-    script.onload = () => browser.turnstile ? resolve(browser.turnstile) : fail()
+    script.onload = () => (browser.turnstile ? resolve(browser.turnstile) : fail())
     document.head.append(script)
-  })
+  }))
 }
 </script>
 
@@ -68,7 +71,7 @@ async function reset() {
     if (current !== generation || !host.value) return
     const id = api.render(host.value, {
       sitekey,
-      callback: token => update(token),
+      callback: (token) => update(token),
       'expired-callback': () => update(),
       'timeout-callback': fail,
       'error-callback': fail,
@@ -87,9 +90,11 @@ defineExpose({ reset })
 <template>
   <div ref="host"></div>
   <p v-if="error" role="alert">
-    {{ error === 'unavailable'
-      ? t('La vérification de sécurité est indisponible.', 'The security check is unavailable.')
-      : t('La vérification a échoué.', 'The security check failed.') }}
+    {{
+      error === 'unavailable'
+        ? t('La vérification de sécurité est indisponible.', 'The security check is unavailable.')
+        : t('La vérification a échoué.', 'The security check failed.')
+    }}
     <button v-if="sitekey" type="button" @click="reset">{{ t('Réessayer', 'Try again') }}</button>
     <a :href="phone.href">{{ t('Appeler le restaurant', 'Call the restaurant') }}</a>
   </p>

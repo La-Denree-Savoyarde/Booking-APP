@@ -3,6 +3,7 @@
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "scripts": {
+    "graph": "node scripts/graph.mjs",
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "dev:site": "pnpm --filter @booking/site dev",
     "dev:pwa": "pnpm --filter @booking/pwa dev",
@@ -13,9 +14,11 @@
     "preview": "pnpm --parallel --filter \"./apps/*\" preview",
     "lint": "eslint . --max-warnings=0",
     "check:unused": "knip",
-    "format:check": "prettier --check \"*.config.mjs\" \"knip.json\" \"apps/pwa/src/use*.ts\" \"apps/pwa/src/components/Staff*.vue\" \"apps/site/src/{components/Booking*,components/GuestCount,views/Restaurant*,views/PublicBooking}.vue\" \"packages/shared/api.ts\" \"tests/*.mjs\"",
-    "format": "prettier --write \"*.config.mjs\" \"knip.json\" \"apps/pwa/src/use*.ts\" \"apps/pwa/src/components/Staff*.vue\" \"apps/site/src/{components/Booking*,components/GuestCount,views/Restaurant*,views/PublicBooking}.vue\" \"packages/shared/api.ts\" \"tests/*.mjs\"",
-    "check": "pnpm lint && pnpm check:unused && pnpm format:check && pnpm test",
+    "typecheck": "pnpm -r run typecheck",
+    "check:graph": "node scripts/graph.mjs --check",
+    "format:check": "prettier --check \"{apps,packages,scripts,tests}/**/*.{ts,vue,js,mjs,css,html,json}\" \"*.config.mjs\" \"*.json\"",
+    "format": "prettier --write \"{apps,packages,scripts,tests}/**/*.{ts,vue,js,mjs,css,html,json}\" \"*.config.mjs\" \"*.json\"",
+    "check": "pnpm lint && pnpm check:unused && pnpm format:check && pnpm typecheck && pnpm check:graph && pnpm test",
     "test:visual": "playwright test tests/visual.spec.mjs"
   },
   "type": "module",

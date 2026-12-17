@@ -1,16 +1,37 @@
 import { request, ApiError, UnconfirmedWrite } from './bookingApi'
-import { isMenuItem, parseMenu, listPublicMenu, type MenuItemInput, type MenuItem } from '../../../packages/shared/menuApi'
+import {
+  isMenuItem,
+  parseMenu,
+  listPublicMenu,
+  type MenuItemInput,
+  type MenuItem,
+} from '../../../packages/shared/menuApi'
 import { customSectionKey } from '../../../packages/shared/menuOrder'
-import { readMenuSection, sectionRecordInput, sectionRecordName, writeMenuSection } from '../../../packages/shared/menuSections'
+import {
+  readMenuSection,
+  sectionRecordInput,
+  sectionRecordName,
+  writeMenuSection,
+} from '../../../packages/shared/menuSections'
 export type { MenuItem } from '../../../packages/shared/menuApi'
 
+export function sameDish(a: MenuItemInput, b: MenuItemInput) {
+  return (
+    a.title === b.title &&
+    a.price_cents === b.price_cents &&
+    a.is_visible === b.is_visible &&
+    a.display_order === b.display_order &&
+    a.customSection === b.customSection &&
+    (a.description ?? '') === (b.description ?? '')
+  )
+}
+
 export function checkMenuItem(original: MenuItem, items: MenuItem[]) {
-  const current = items.find(item => item.id === original.id)
-  if (!current || current.title !== original.title || current.price_cents !== original.price_cents ||
-    current.is_visible !== original.is_visible || current.display_order !== original.display_order ||
-    current.customSection !== original.customSection || (current.description ?? '') !== (original.description ?? '') ||
-    (current.photo_url ?? '') !== (original.photo_url ?? '')) {
-    throw new Error('Ce plat a changé depuis l’ouverture de la fiche. Vérifiez la carte actualisée avant de continuer.')
+  const current = items.find((item) => item.id === original.id)
+  if (!current || !sameDish(current, original) || (current.photo_url ?? '') !== (original.photo_url ?? '')) {
+    throw new Error(
+      'Ce plat a changé depuis l’ouverture de la fiche. Vérifiez la carte actualisée avant de continuer.',
+    )
   }
   return current
 }
@@ -20,7 +41,8 @@ export function createMenuApi() {
     try {
       return await request<unknown>('/admin/menu' + path, method, item)
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 400) throw new Error('Le serveur a refusé les données du plat.', { cause })
+      if (cause instanceof ApiError && cause.status === 400)
+        throw new Error('Le serveur a refusé les données du plat.', { cause })
       throw cause
     }
   }
@@ -68,7 +90,11 @@ export function createMenuApi() {
     async uploadPhoto(id: string, photo: Blob) {
       const form = new FormData()
       form.append('photo', photo, 'plat.jpg')
-      const result = await request<{ photo_url?: string } | undefined>('/admin/menu/' + encodeURIComponent(id) + '/photo', 'POST', form)
+      const result = await request<{ photo_url?: string } | undefined>(
+        '/admin/menu/' + encodeURIComponent(id) + '/photo',
+        'POST',
+        form,
+      )
       return typeof result?.photo_url === 'string' ? result.photo_url : undefined
     },
     update,
@@ -76,7 +102,12 @@ export function createMenuApi() {
     setVisibility(item: MenuItem, visible: boolean) {
       const { id, title, description, price_cents, display_order, customSection } = item
       return update(id, {
-        title, description, price_cents, display_order, customSection, is_visible: visible,
+        title,
+        description,
+        price_cents,
+        display_order,
+        customSection,
+        is_visible: visible,
       })
     },
   }

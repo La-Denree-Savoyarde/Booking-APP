@@ -28,17 +28,26 @@ export function createDemoReservations(today: string): Reservation[] {
   ] as const
   return [
     ...samples.map(([time, name, party, table, status], id): Reservation => ({
-      id: id + 1, date: today, time, name, party, table, status, contact: '', source: 'Site',
+      id: id + 1,
+      date: today,
+      time,
+      name,
+      party,
+      table,
+      status,
+      contact: '',
+      source: 'Site',
     })),
-    { id: 7, date: shiftDay(today, 1), time: '12:00', name: 'Charlie V.', party: 2, table: '', status: 'pending', contact: '', source: 'Site' },
+    {
+      id: 7,
+      date: shiftDay(today, 1),
+      time: '12:00',
+      name: 'Charlie V.',
+      party: 2,
+      table: '',
+      status: 'pending',
+      contact: '',
+      source: 'Site',
+    },
   ]
-}
-
-export const decisions: Record<ReservationStatus, readonly ReservationStatus[]> = {
-  pending: ['confirmed', 'rejected', 'cancelled'],
-  confirmed: ['seated', 'cancelled'],
-  seated: ['completed', 'cancelled'],
-  completed: [],
-  rejected: [],
-  cancelled: [],
 }

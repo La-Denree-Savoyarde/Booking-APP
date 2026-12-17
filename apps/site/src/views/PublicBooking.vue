@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { phone } from '../contact'
-import { availability, season } from '../availability'
+import { season } from '../availability'
+import { useBookingAvailability } from '../useBookingAvailability'
 import GuestCount from '../components/GuestCount.vue'
 import BookingDate from '../components/BookingDate.vue'
 import BookingTime from '../components/BookingTime.vue'
@@ -10,15 +11,14 @@ import BookingReceiptView from '../components/BookingReceipt.vue'
 import { dateLabel, timeLabel, guestLabel } from '../bookingLabels'
 import { transition } from '../../../../packages/shared/transition'
 import { useRoute } from 'vue-router'
-import { ApiError, UnconfirmedWrite, getSchedule, type PublicSchedule } from '../../../../packages/shared/api'
 import LanguageButton from '../components/LanguageButton.vue'
 import SiteLegalLinks from '../components/SiteLegalLinks.vue'
 import { english, t, pathFor } from '../publicLanguage'
 import { bookingCopy } from '../seo'
 import type { BookingReceipt } from '../bookingCalendar'
 import ReservationTurnstile from '../components/ReservationTurnstile.vue'
-import { monthStart, restaurantToday } from '../../../../packages/shared/dates'
-import { bookingError, newBooking, reservationsApi } from '../reservations'
+import { restaurantToday } from '../../../../packages/shared/dates'
+import { bookingFailure, newBooking, reservationsApi } from '../reservations'
 
 const route = useRoute()
 const cancellation = computed(() => String(route.params.token || ''))
@@ -32,53 +32,15 @@ const error = ref('')
 const success = ref('')
 const receipt = ref<BookingReceipt>()
 const step = ref(1)
-const schedule = ref<PublicSchedule>()
-const scheduleFailed = ref(false)
 const stepTitle = ref<HTMLElement>()
-const calendarMonth = ref(monthStart(restaurantToday()))
+const { schedule, scheduleFailed, calendarMonth, dates, servicesFor, fetchHours, refreshClock } =
+  useBookingAvailability(cancellation)
 const titles = computed(() => [
   t('Vous êtes combien ?', 'How many guests?'),
   t('Quel jour ?', 'Which day?'),
   t('À quelle heure ?', 'What time?'),
   t('Vos coordonnées', 'Your details'),
 ])
-let pending: AbortController | undefined
-const now = ref(new Date())
-async function fetchHours() {
-  pending?.abort()
-  const controller = new AbortController()
-  pending = controller
-  scheduleFailed.value = false
-  try {
-    const data = await getSchedule(controller.signal)
-    if (controller.signal.aborted) return
-    now.value = new Date()
-    schedule.value = data
-    const first = dates.value.first
-    if (first && calendarMonth.value < monthStart(first)) calendarMonth.value = monthStart(first)
-  } catch {
-    if (!controller.signal.aborted) scheduleFailed.value = true
-  }
-}
-function retryHours() {
-  if (scheduleFailed.value) void fetchHours()
-}
-function refreshClock() {
-  if (!document.hidden) now.value = new Date()
-}
-onMounted(() => {
-  if (cancellation.value) return
-  void fetchHours()
-  window.addEventListener('online', retryHours)
-  document.addEventListener('visibilitychange', refreshClock)
-})
-onUnmounted(() => {
-  pending?.abort()
-  window.removeEventListener('online', retryHours)
-  document.removeEventListener('visibilitychange', refreshClock)
-})
-const dates = computed(() => availability(schedule.value, now.value))
-const servicesFor = (date: string) => dates.value.times(date)
 const invalid = ref({ name: false, email: false })
 function changeStep(n: number) {
   transition(() => {
@@ -100,7 +62,7 @@ function selectDate(date: string) {
   changeStep(3)
 }
 function requireCurrentTime() {
-  now.value = new Date()
+  refreshClock()
   if (times.value.includes(draft.value.service_time)) return true
   draft.value.service_time = ''
   token.value = ''
@@ -164,32 +126,10 @@ async function submit() {
       draft.value = newBooking(restaurantToday())
     }
   } catch (cause) {
-    const unavailable =
-      !cancel &&
-      cause instanceof ApiError &&
-      (cause.status === 409 || /closed|past|fully booked/i.test(cause.detail))
-    error.value = bookingError(cause)
-    if (english.value) {
-      if (cause instanceof ApiError && /captcha/.test(cause.detail))
-        error.value = 'The security check failed. Please try again.'
-      else if (unavailable) {
-        error.value = 'This sitting is unavailable. Please choose another date or time.'
-      } else error.value = 'Your request could not be processed. Please try again.'
-    }
-    if (cause instanceof UnconfirmedWrite) {
-      unconfirmed = true
-      error.value = t(
-        'Envoi non confirmé. Vérifiez vos e-mails ou appelez le restaurant avant de réessayer.',
-        'Request not confirmed. Check your emails or call the restaurant before retrying.',
-      )
-    }
-    if (cancel && cause instanceof ApiError && [400, 404, 410].includes(cause.status)) {
-      error.value = t(
-        'Ce lien est expiré ou a déjà été utilisé. Appelez-nous pour vérifier votre réservation.',
-        'This link has expired or has already been used. Call us to check your booking.',
-      )
-    }
-    if (unavailable) {
+    const failure = bookingFailure(cause, !!cancel)
+    error.value = failure.message
+    if (failure.unconfirmed) unconfirmed = true
+    if (failure.unavailable) {
       step.value = 2
       token.value = ''
       void fetchHours()

@@ -69,6 +69,18 @@ export function useDishPhoto(busy: Ref<boolean>, error: Ref<string>) {
     )
     return canvas
   }
+  async function croppedJpeg() {
+    if (!source.value) return
+    const canvas = crop()
+    if (!canvas) throw new Error('Recadrage impossible.')
+    return new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('Conversion JPEG impossible.'))),
+        'image/jpeg',
+        0.82,
+      ),
+    )
+  }
   watch(
     [previewCanvas, frame, horizontal, vertical],
     ([canvas], _, cleanup) => {
@@ -132,7 +144,7 @@ export function useDishPhoto(busy: Ref<boolean>, error: Ref<string>) {
     },
     clamp,
     choosePhoto,
-    crop,
+    croppedJpeg,
     resetCrop,
     clearPhoto,
   }
