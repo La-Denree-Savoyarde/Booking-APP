@@ -907,6 +907,7 @@ test.describe('staff touch controls', () => {
     }
     await expect(toggle).toHaveText('Masqué')
     await expect(image).toHaveAttribute('src', '/icon-192.png?item=10')
+    expect(await toggle.evaluate((button) => button.scrollWidth <= button.clientWidth)).toBe(true)
     expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
     expect(await toggle.boundingBox()).toEqual(before)
     expect(state.writes).toEqual(['/admin/menu/10', '/admin/menu/11'])

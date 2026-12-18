@@ -604,7 +604,7 @@ async function changeVisibility(item: MenuItem) {
 }
 .admin .line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 4rem var(--control-height);
+  grid-template-columns: minmax(0, 1fr) 4.5rem var(--control-height);
   column-gap: 4px;
 }
 .admin .dish {
@@ -635,7 +635,9 @@ async function changeVisibility(item: MenuItem) {
   place-items: center;
 }
 .admin .toggle {
-  flex: 0 0 4.75em;
+  /* Keep the same row height for Visible, Envoi… and Masqué across system fonts. */
+  padding-inline: 0;
+  white-space: nowrap;
   font-size: 0.8rem;
 }
 .admin .line.saving button {
