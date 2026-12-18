@@ -8,6 +8,7 @@ import BookingDate from '../components/BookingDate.vue'
 import BookingTime from '../components/BookingTime.vue'
 import BookingContact from '../components/BookingContact.vue'
 import BookingReceiptView from '../components/BookingReceipt.vue'
+import BookingFeedback from '../../../../packages/shared/BookingFeedback.vue'
 import { dateLabel, timeLabel, guestLabel } from '../bookingLabels'
 import { transition } from '../../../../packages/shared/transition'
 import { useRoute } from 'vue-router'
@@ -157,6 +158,7 @@ async function submit() {
         </template>
         <BookingReceiptView v-if="receipt" :receipt="receipt" />
         <p v-else-if="success" role="status">
+          <BookingFeedback />
           {{ success }}
           <RouterLink :to="pathFor('home')">{{ t('Retour à l’accueil', 'Back home') }}</RouterLink>
         </p>
@@ -250,12 +252,14 @@ async function submit() {
           }}</RouterLink>
           <button
             v-if="cancellation || step !== 2"
+            :aria-busy="busy || undefined"
             :disabled="
               busy ||
               (!cancellation &&
                 (!schedule || (step === 3 && !times.includes(draft.service_time)) || (step === 4 && !token)))
             "
           >
+            <BookingFeedback v-if="busy" busy />
             {{
               busy
                 ? t('Envoi…', 'Sending…')

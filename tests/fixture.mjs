@@ -75,6 +75,10 @@ export const fixture = async (page, options = {}) => {
       state.created = { ...req.postDataJSON(), id: 'new' }
       return send(state.created)
     }
+    if (path === '/admin/menu/0') {
+      if (req.method() === 'DELETE') return route.fulfill({ status: 204 })
+      if (req.method() === 'PUT') return send({ id: '0', ...req.postDataJSON() })
+    }
     if (path === '/admin/menu/0/photo' || path === '/admin/menu/new/photo') {
       if (state.failPhoto) return route.fulfill({ status: 500, json: {} })
       if (req.method() === 'DELETE') {
@@ -115,25 +119,36 @@ export const fixture = async (page, options = {}) => {
       return send({ id: 'demo', booking_date: date, status: state.status })
     }
     if (path === '/staff/bookings') {
+      if (req.method() === 'POST') {
+        const booking = { ...req.postDataJSON(), status: 'confirmed', id: 'new', source: 'phone' }
+        if (state.lostCreation) {
+          state.extraBooking = booking
+          return route.abort()
+        }
+        return send(booking)
+      }
       const day = url.searchParams.get('date')
       state.reads.push(day)
+      if (state.holdDay === day) await state.dayReady
       if (state.failDay === day) return route.abort()
       return send({
         bookings:
-          day === date
-            ? [
-                {
-                  id: 'demo',
-                  customer_name: 'Test Martin',
-                  booking_date: day,
-                  service_time: '12:00',
-                  party_size: 4,
-                  status: state.status,
-                  source: 'website',
-                  table_label: 'S03',
-                },
-              ]
-            : [],
+          state.extraBooking?.booking_date === day
+            ? [state.extraBooking]
+            : day === date
+              ? [
+                  {
+                    id: 'demo',
+                    customer_name: 'Test Martin',
+                    booking_date: day,
+                    service_time: '12:00',
+                    party_size: 4,
+                    status: state.status,
+                    source: 'website',
+                    table_label: 'S03',
+                  },
+                ]
+              : [],
       })
     }
     return route.abort()

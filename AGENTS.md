@@ -27,10 +27,31 @@ flowchart LR
   menu --> form["useDishForm.ts"]
   form --> order
   menu --> order
+  menu --> actions["DishActions.vue"]
+  menu --> deletion["HoldDelete.vue"]
+  menu --> loading["shared/LoadingRows.vue"]
+  dishes --> loading
   shell --> calendar["ReservationCalendar.vue"]
   calendar --> calendarState["useReservationCalendar.ts"]
   calendarState --> clock
   calendar --> staffApi["pwa/src/reservations.ts"]
+  calendar --> lookup["CalendarSearch.vue"]
+  calendar --> service["DailyService.vue"]
+  calendar --> tabs["SegmentedControl.vue"]
+  service --> tabs
+  service --> overview["serviceOverview.ts"]
+  service --> search["BookingSearch.vue"]
+  lookup --> search
+  lookup --> matching["bookingSearch.ts"]
+  service --> matching
+  calendar --> manual["ManualReservationForm.vue"]
+  manual --> matching
+  manual --> feedback["shared/BookingFeedback.vue"]
+  publicBooking --> feedback
+  shell --> updates["usePwa.ts"]
+  site --> base["shared/base.css"]
+  pwa --> base
+  base --> motion["shared/motion.css"]
   staffApi --> rules
   shell --> hours["ScheduleAdmin.vue"]
   hours --> clock
@@ -57,6 +78,14 @@ Les vues sont dans `src/views/`, les composants dans `src/components/` et les mo
 | Horaires, fermetures, saison | [ScheduleAdmin](apps/pwa/src/views/ScheduleAdmin.vue) | [publication](apps/pwa/src/useSchedulePublication.ts), [schedule](apps/pwa/src/schedule.ts), [season](packages/shared/season.ts), [créneaux](packages/shared/booking.ts), [dates à Paris](packages/shared/dates.ts) | weekly-hours, season, panel, bookings, « published sittings », « staff booking respects » |
 | Styles, mobile, clavier | [base commune](packages/shared/base.css) | [restaurant.css](apps/site/src/assets/restaurant.css), [adminForms.css](apps/pwa/src/adminForms.css), [viewport](packages/shared/viewport.ts), [calendarKeys](packages/shared/calendarKeys.ts) | [test visuel](tests/visual.spec.mjs), « responsive layouts » |
 | Pré-rendu et images | [prerender](apps/site/prerender.mjs), [images](scripts/images.mjs) | [render](apps/site/render.mjs), [snapshot](apps/site/src/snapshot.ts), [verify-build](apps/site/verify-build.mjs). Le build génère `dist/` et `src/pictures.json`. | build |
+
+## Parcours transversaux
+
+- Le [calendrier](apps/pwa/src/views/ReservationCalendar.vue) regroupe les heures publiées et déjà réservées en Journée, Midi et Soir selon [isEveningSitting](apps/pwa/src/schedule.ts). Le choix de l’heure reste disponible pour un service à plusieurs créneaux. Tester « calendar skeleton ».
+- La [recherche du calendrier](apps/pwa/src/components/CalendarSearch.vue) parcourt uniquement les jours déjà en mémoire pour la session. Le [mode service](apps/pwa/src/components/DailyService.vue) reste limité au jour de Paris. Les deux écrans utilisent la [recherche extensible](apps/pwa/src/components/BookingSearch.vue) et le [sélecteur](apps/pwa/src/components/SegmentedControl.vue). Le [regroupement par table](apps/pwa/src/serviceOverview.ts) garde les réservations sans table. Tests [service](apps/pwa/tests/service.test.mjs), « calendar search » et « service overview ».
+- La [saisie au téléphone](apps/pwa/src/components/ManualReservationForm.vue) vérifie le jour soumis après une création incertaine. La [comparaison](apps/pwa/src/bookingSearch.ts) signale les correspondances possibles. Aucun renvoi automatique. Tester « a lost phone response ».
+- Les [actions sur un plat](apps/pwa/src/components/DishActions.vue) ouvrent la fiche avant toute [suppression](apps/pwa/src/components/HoldDelete.vue). Tester « dish actions » et « admin removes only ».
+- Les [animations](packages/shared/motion.css), [indicateurs de chargement](packages/shared/LoadingRows.vue) et [retours de réservation](packages/shared/BookingFeedback.vue) sont partagés. Tester « calendar skeleton » et « motion preferences ». Pour les [mises à jour entre onglets](apps/pwa/src/usePwa.ts), lancer les [scénarios avec service worker](tests/pwa-update.spec.mjs).
 
 ## Vérifier l’impact
 

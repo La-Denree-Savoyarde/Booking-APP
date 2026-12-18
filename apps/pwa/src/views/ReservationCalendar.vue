@@ -5,10 +5,14 @@ import { useReservationCalendar } from '../useReservationCalendar'
 import { calendarKeys } from '../../../../packages/shared/calendarKeys'
 import AppIcon from '../components/AppIcon.vue'
 import ManualReservationForm from '../components/ManualReservationForm.vue'
+import CalendarSearch from '../components/CalendarSearch.vue'
+import SegmentedControl from '../components/SegmentedControl.vue'
+import LoadingRows from '../../../../packages/shared/LoadingRows.vue'
+import BookingFeedback from '../../../../packages/shared/BookingFeedback.vue'
 import DailyService from '../components/DailyService.vue'
 import { servicesForDate, type Booking } from '../reservations'
 import type { PublicSchedule } from '../bookingApi'
-import { scheduleForDate } from '../schedule'
+import { isEveningSitting, scheduleForDate } from '../schedule'
 import { formatDay, shiftDay, shiftMonth, weekday } from '../../../../packages/shared/dates'
 import { isActive, reservationCounts, statusLabels } from '../reservationSummary'
 
@@ -33,6 +37,7 @@ const {
 const dayFailed = computed(() => failedDays.value.has(day.value))
 const trigger = ref<HTMLButtonElement>()
 const mealFilter = ref('Journée')
+const sitting = ref('')
 const pendingOnly = ref(false)
 const notice = ref('')
 const weekdays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
@@ -58,22 +63,36 @@ const rows = computed(() =>
     status: booking.status,
   })),
 )
-const meals = computed(() => {
+const mealTimes = computed<Record<string, string[]>>(() => {
   const published = servicesForDate(props.schedule, day.value)
   // Keep existing reservations visible after a schedule change.
   const booked = rows.value.map((row) => row.time)
-  return ['Journée', ...Array.from(new Set([...published, ...booked])).sort()]
+  const times = [...new Set([...published, ...booked])].sort()
+  return {
+    Journée: times,
+    Midi: times.filter((time) => !isEveningSitting(time)),
+    Soir: times.filter(isEveningSitting),
+  }
 })
+const meals = computed(() =>
+  Object.keys(mealTimes.value).filter((label) => label === 'Journée' || mealTimes.value[label].length),
+)
+const times = computed(() => mealTimes.value[mealFilter.value])
 watch(meals, (options) => {
   if (!options.includes(mealFilter.value)) mealFilter.value = 'Journée'
 })
-const dailyReservations = computed(() =>
-  rows.value.filter((reservation) => mealFilter.value === 'Journée' || reservation.time === mealFilter.value),
-)
+watch(times, (available) => {
+  if (mealFilter.value === 'Journée' || !available.includes(sitting.value)) sitting.value = ''
+})
+function mealCaption(option: string) {
+  const slots = mealTimes.value[option]
+  return slots.length === 1 ? slots[0] : slots.length + ' créneaux'
+}
+const selectedTimes = computed(() => (sitting.value ? [sitting.value] : times.value))
+const dailyReservations = computed(() => rows.value.filter(({ time }) => selectedTimes.value.includes(time)))
 const counts = computed(() => reservationCounts(dailyReservations.value))
 const groups = computed(() =>
-  meals.value
-    .slice(1)
+  selectedTimes.value
     .map((title) => ({
       title,
       reservations: dailyReservations.value.filter(
@@ -136,14 +155,25 @@ async function closeService() {
 }
 
 function addReservation() {
-  reservationForm.value?.open(day.value, mealFilter.value === 'Journée' ? '12:00' : mealFilter.value)
+  reservationForm.value?.open(day.value, selectedTimes.value[0])
+}
+
+async function openResult(row: Booking) {
+  selectDay(row.booking_date)
+  mealFilter.value = 'Journée'
+  await nextTick()
+  const match = reservations.value.find((booking) => booking.id === row.id)
+  if (match) reservationForm.value?.open(match)
 }
 
 function saveReservation(booking: Booking) {
-  cache.invalidate(booking.booking_date)
-  selectDay(booking.booking_date)
+  reviewDay(booking.booking_date)
+  notice.value = booking.status === 'confirmed' ? 'Réservation confirmée.' : 'Réservation annulée.'
+}
+function reviewDay(date: string) {
+  cache.invalidate(date)
+  selectDay(date)
   mealFilter.value = 'Journée'
-  notice.value = 'Réservation enregistrée.'
   revision.value++
 }
 
@@ -151,7 +181,13 @@ onDeactivated(() => dateDialog.value?.close())
 </script>
 
 <template>
-  <DailyService v-if="serviceMode" :cache="cache" :read-only="readOnly" @close="closeService" />
+  <DailyService
+    v-if="serviceMode"
+    :cache="cache"
+    :schedule="schedule"
+    :read-only="readOnly"
+    @close="closeService"
+  />
   <section v-else class="booking-view" aria-label="Calendrier des réservations">
     <header class="bar title">
       <h1>Réservations</h1>
@@ -167,9 +203,18 @@ onDeactivated(() => dateDialog.value?.close())
         ><AppIcon name="plus" /> Ajouter</StaffButton
       >
     </header>
-    <button type="button" ref="trigger" class="service-entry" @click="serviceMode = true">
-      Mode service <span aria-hidden="true">→</span>
-    </button>
+    <div class="calendar-tools">
+      <button type="button" ref="trigger" class="service-entry" @click="serviceMode = true">
+        Mode service <span aria-hidden="true">→</span>
+      </button>
+      <CalendarSearch
+        :cache="cache"
+        :dates="dates"
+        :failed-days="failedDays"
+        :loading="loading"
+        @select="openResult"
+      />
+    </div>
     <small v-if="sync" role="status">
       <strong v-if="dayFailed">Données en mémoire, actualisation impossible.</strong>
       Dernière lecture du jour sélectionné le
@@ -249,18 +294,28 @@ onDeactivated(() => dateDialog.value?.close())
       Revenir à aujourd’hui
     </button>
     <h3 v-if="monthly" class="selected-day">{{ formatDay(day, { dateStyle: 'full' }) }}</h3>
-    <div class="segments" role="group" aria-label="Service">
+    <SegmentedControl v-model="mealFilter" label="Service" :options="meals" v-slot="{ option }">
+      {{ option }}
+      <small v-if="option !== 'Journée'" class="meal-caption">{{ mealCaption(option) }}</small>
+    </SegmentedControl>
+    <div
+      v-if="mealFilter !== 'Journée' && times.length > 1"
+      class="sittings"
+      role="group"
+      aria-label="Créneau"
+    >
       <button
-        v-for="label in meals"
-        :key="label"
+        v-for="time in ['', ...times]"
+        :key="time"
         type="button"
-        :class="{ primary: label === mealFilter }"
-        :aria-pressed="label === mealFilter"
-        @click="mealFilter = label"
+        :class="{ primary: sitting === time }"
+        :aria-pressed="sitting === time"
+        @click="sitting = time"
       >
-        {{ label }}
+        {{ time || 'Tous' }}
       </button>
     </div>
+    <LoadingRows v-if="loading && !sync && !dayFailed" />
     <div v-if="sync" class="bar counts">
       <div aria-live="polite">
         <strong>{{ counts.covers }} couverts</strong>
@@ -276,7 +331,7 @@ onDeactivated(() => dateDialog.value?.close())
         {{ pendingOnly ? 'Tout afficher' : counts.pending + ' en attente' }}
       </button>
     </div>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+    <p v-if="notice" class="notice" role="status"><BookingFeedback />{{ notice }}</p>
     <section v-for="group in groups" :key="group.title" :aria-label="'Service ' + group.title">
       <h3>{{ group.title }}</h3>
       <div class="booking-list">
@@ -312,6 +367,7 @@ onDeactivated(() => dateDialog.value?.close())
       :schedule="schedule"
       :read-only="readOnly || !online"
       @save="saveReservation"
+      @review="reviewDay"
     />
     <dialog ref="dateDialog" aria-labelledby="select-date-title">
       <header class="bar">
@@ -353,14 +409,50 @@ onDeactivated(() => dateDialog.value?.close())
     flex-basis: 100%;
   }
 }
+.calendar-tools {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  align-items: flex-start;
+}
+.calendar-tools .calendar-search {
+  width: 9rem;
+  margin-inline-start: auto;
+}
+.calendar-tools .calendar-search:has([aria-expanded='true']) {
+  width: 100%;
+}
+@container (max-width: 320px) {
+  .calendar-tools .calendar-search:not(:has([aria-expanded='true'])) {
+    width: var(--control-height);
+  }
+  .calendar-tools .calendar-search :deep(.search-label) {
+    display: none;
+  }
+}
 .service-entry {
+  flex: 1 1 9.5rem;
   width: 100%;
   justify-content: space-between;
   margin-bottom: 14px;
   background: var(--mint);
 }
-.service-entry + small {
+.calendar-tools + small {
   margin-bottom: 8px;
+}
+.meal-caption {
+  color: inherit;
+  font-size: 12px;
+}
+.sittings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.sittings button {
+  flex: 1;
+  font-size: 14px;
 }
 small {
   display: block;
@@ -517,21 +609,6 @@ button {
 .today-button {
   width: 100%;
   margin-top: 8px;
-}
-.segments {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
-  gap: 2px;
-  margin: 15px 0;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 15px;
-  background: var(--paper);
-}
-.segments button {
-  padding: 5px 3px;
-  border: 0;
-  font-size: 14px;
 }
 .warn {
   background: var(--amber);

@@ -1,8 +1,54 @@
 # Backend handoff for the public site and staff PWA
 
-**17 December 2026 · Booking-APP · Frontend only**
+**Booking-APP · Public website and staff PWA · Frontend only**
 
-The public website and staff PWA still use the existing routes under `/api/v1`. This change adds no endpoints, database migrations, secrets or deployment steps. The client now rejects more malformed responses. The examples below describe what the frontend accepts and sends. Local verification used simulated HTTP responses and an offline build. Compatibility with the deployed API remains unverified.
+**No backend rollout is required.** Both clients keep the existing `/api/v1` routes, request bodies, response formats and authentication. This release adds no migrations, secrets or deployment steps. The main change visible in API logs is an extra day read when the PWA cannot verify a phone booking. Local checks used simulated HTTP responses. The deployed API still needs independent verification.
+
+## What changed since `4160e04`
+
+### Recovering a phone booking after a lost response
+
+1. An admin submits `POST /staff/bookings` with `auto_confirm: true`. The PWA expects an ID, the submitted date and `status: "confirmed"`. A timeout, lost response, server error or invalid acknowledgement can leave the outcome unknown even when the database write succeeded.
+2. The open form retains the draft and a copy of the submitted values. It calls `GET /staff/bookings?date=YYYY-MM-DD` directly for the **submitted date**, bypassing the calendar's in-memory cache. This is a read. The PWA never automatically repeats the POST.
+3. The PWA flags rows on the same date and exact service time when either the normalized name or a nonempty normalized phone number matches. It ignores cancelled and rejected rows. Name matching ignores case, accents and punctuation. French numbers can match across local, `+33` and `0033` formats. Party size is shown for review and is not a matching criterion.
+4. If the read fails, the form keeps the input and blocks resubmission until verification succeeds. Staff can inspect a possible match in the calendar. A manual retry triggers another read and requires explicit confirmation, even when the result contains no matches.
+
+**Consistency matters.** A delayed replica can hide a successful write. Two distinct guests can also share a name. The warning cannot establish whether the original request succeeded. If duplicate prevention needs a server guarantee, a future API change could accept an idempotency key and return the original result on replay. This release sends no such key. The recovery read applies only to staff creation. Public bookings and staff status changes keep their existing error paths.
+
+See the [form](../apps/pwa/src/components/ManualReservationForm.vue), [matching rules](../apps/pwa/src/bookingSearch.ts) and [acknowledgement checks](../apps/pwa/src/reservations.ts).
+
+### Calendar and live service
+
+| What staff see | Data and request behavior |
+| --- | --- |
+| Search by guest, phone or table | Calendar search uses up to 93 days already in memory for the signed-in session. Results may include earlier successful reads after a failed refresh. Typing sends no search terms or additional day requests. An empty result only covers the cached days. Service search covers the current Paris day. |
+| Journée, Midi and Soir | The calendar combines published times with existing bookings, including historical times removed from the schedule. Times before `19:00` fall under Midi. Later times, including `19:00`, fall under Soir. Staff can narrow a period to a specific sitting. Only bookable times can be submitted. These labels never appear in the API payload. |
+| Current and next sitting | The PWA uses Paris time, opening intervals and sitting times. Without intervals, it labels the latest started sitting “Dernier créneau” and makes no assumption about closing time. The next sitting is limited to the same day. |
+| Covers and pending requests | Each sitting card sums `party_size` for `confirmed` and `seated`. Pending counts are **booking counts**. Daily calendar totals still include held and completed covers. The status table below describes the daily totals. |
+| By time or by table | Service mode groups existing rows by `service_time` or trimmed `table_label`. Missing or blank labels appear under “Sans table”. Grouping never assigns a table or updates a booking. |
+
+For example, one confirmed party of four, one pending party of three and one completed party of two at noon produce **nine daily covers**, **four confirmed covers** on the noon card and **one pending request**. Rejected and cancelled bookings remain available in calendar history.
+
+See [calendar search](../apps/pwa/src/components/CalendarSearch.vue), [service summaries](../apps/pwa/src/serviceOverview.ts) and [calendar filtering](../apps/pwa/src/views/ReservationCalendar.vue).
+
+### Menu actions, booking feedback and app updates
+
+- The visibility switch reflects the saved dish. The action menu opens editing, ordering or deletion review. The editor rereads `GET /admin/menu` to detect stale items before writing. Reordering can still send multiple full-item PUTs.
+- Selecting delete opens the dish editor. Holding for 1.1 seconds and releasing on the button confirms deletion. A short click or keyboard activation asks for confirmation. An interrupted hold cancels the gesture. Both confirmation paths use the same `DELETE /admin/menu/{id}`. Removing only a photo uses the separate photo route.
+- The public receipt reserves the confirmation mark for `confirmed`. A `pending` response still tells the guest that the restaurant must confirm. Loading placeholders, progress indicators and reduced-motion styles are local UI changes. Public conflicts keep the existing date-selection flow.
+- A background tab rechecks the service worker when it becomes visible. Automatic reloads are limited to untouched launches that are visible, online and free of open dialogs. A worker activated in another tab should leave an open dish editor and its selected photo intact.
+
+### Suggested staging checks
+
+Use synthetic bookings and a disposable dish in an isolated environment. The following checks are for integration review.
+
+| Scenario | Expected observation |
+| --- | --- |
+| Commit a phone booking, then drop the response before the browser receives it. | One create request followed by a read of the original date. A matching row produces a warning. Opening that day sends no second POST. |
+| Fail the verification read, then restore it. | The retry action stays disabled until a successful read. Rechecking alone never writes a booking. |
+| Publish two lunch sittings and one evening sitting. Remove a time that already has a booking. | The historical booking remains visible. The new-booking form lists only valid future sittings. Switching filters does not mutate bookings. |
+| Return an unassigned table and a mix of statuses. | The table view keeps unassigned guests. Card counts and daily totals follow the different rules above. |
+| Change a dish in a second session before confirming deletion in the first. | A stale editor stops before DELETE. For an unchanged test dish, a completed confirmation issues one DELETE. |
 
 ## What to check first
 
@@ -185,6 +231,12 @@ try { pnpm build } finally { Remove-Item Env:PRERENDER_OFFLINE }
 pnpm test:e2e
 ```
 
-Local results for this change were 32 passing unit tests, two successful application builds, 12 verified public pages and 121 passing browser cases across Chromium, Firefox and WebKit. The service worker cache inspection runs only on Chromium, accounting for the two skips. Playwright used [simulated responses](../tests/fixture.mjs). The browser suite ran in two complementary groups.
+Local verification passed 36 unit tests, both application builds and 12 generated page checks. A full Playwright run passed 142 cases across Chromium, Firefox and WebKit. The offline cache inspection runs only on Chromium, accounting for two skips. After the final meal filter adjustment, the selector passed on all three engines and six related scenarios passed again on Chromium. These runs used [simulated responses](../tests/fixture.mjs).
+
+For targeted regression checks, see [service and search tests](../apps/pwa/tests/service.test.mjs), [multi-tab updates](../tests/pwa-update.spec.mjs) and the [browser scenarios](../tests/restaurant.spec.mjs). After the offline build, run the following command.
+
+```powershell
+pnpm exec playwright test -g "lost phone response|calendar search|calendar skeleton|service overview|dish actions|motion preferences|background checks"
+```
 
 For review, start with the [booking contract tests](../apps/pwa/tests/bookings.test.mjs), [season failure test](../apps/pwa/tests/season.test.mjs), [menu tests](../apps/pwa/tests/menu.test.mjs) and [browser scenarios](../tests/restaurant.spec.mjs). The [frontend map](../AGENTS.md) links the remaining modules and tests. `pnpm graph booking.ts` shows direct callers and dependencies. `pnpm check` now checks both applications' types, Vue templates, formatting, lint, unused code, map references, runtime import cycles and unit tests.

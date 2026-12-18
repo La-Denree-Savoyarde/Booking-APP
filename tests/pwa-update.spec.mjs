@@ -132,6 +132,34 @@ test('activating a waiting update in another tab preserves an open dish and its 
   })
 })
 
+test('a tab opened in the background checks a waiting release on visibility without a focus event', async ({
+  page,
+}) => {
+  await withReleases(page, async (url, publish) => {
+    await page.getByRole('searchbox').fill('Glace')
+    publish()
+    await page.evaluate(async () => {
+      await (await navigator.serviceWorker.ready).update()
+    })
+    await expect(page.locator('.update')).toContainText('Nouvelle version disponible.')
+    const other = await page.context().newPage()
+    await other.addInitScript(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    })
+    await other.goto(url)
+    await expect(other.locator('.dish')).toBeVisible()
+    await expect(other.locator('html')).toHaveAttribute('data-release', 'first')
+    await other.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect(other.locator('html')).toHaveAttribute('data-release', 'second')
+    await other.close()
+    await expect(page.getByRole('searchbox')).toHaveValue('Glace')
+    await expect(page.locator('html')).toHaveAttribute('data-release', 'first')
+  })
+})
+
 test('reconnecting during use offers an update and waits for confirmation', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 600 })
   await withReleases(page, async (url, publish) => {

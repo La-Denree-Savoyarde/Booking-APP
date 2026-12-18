@@ -43,6 +43,10 @@ type ScheduleDraft = {
 
 type DayStatus = 'open' | 'pause' | 'closed' | 'annual' | 'overlap' | 'empty'
 
+export function isEveningSitting(time: string) {
+  return time >= '19:00'
+}
+
 export function scheduleForDate(
   day: string,
   drafts: readonly ScheduleDraft[],
@@ -84,7 +88,7 @@ export function scheduleForDate(
     state: intervals.length || sittings.length ? 'open' : 'closed',
     intervals,
     sittings,
-    evening: intervals.some((interval) => interval.to > '19:00') || sittings.some((time) => time >= '19:00'),
+    evening: intervals.some((interval) => interval.to > '19:00') || sittings.some(isEveningSitting),
   }
 }
 

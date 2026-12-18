@@ -1,0 +1,33 @@
+:root {
+  --motion-fast: 150ms;
+  --motion-slide: 220ms;
+  --motion-ease: cubic-bezier(0.2, 0.75, 0.28, 1);
+  --motion-spring: cubic-bezier(0.25, 0.9, 0.35, 1.14);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button:has(.feedback.sending) {
+    border-radius: 1.6rem;
+    transition: border-radius var(--motion-slide) var(--motion-ease);
+    animation: sending-pulse 1.25s ease-in-out infinite;
+  }
+  @keyframes sending-pulse {
+    50% {
+      transform: scale(0.98);
+    }
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: var(--motion-fast);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}

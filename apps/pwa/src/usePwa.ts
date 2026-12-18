@@ -17,11 +17,14 @@ function useUpdates(offline: Ref<boolean>) {
   let checked = -Infinity
   let interval: number
   let timeout: number
-  let untouched = !document.hidden
+  // Visibility is not user activity. A new tab can start hidden before its first paint.
+  let untouched = true
+  let reloadPending = false
   let approved = false
 
   function userActivity() {
     untouched = false
+    reloadPending = false
     approved = false
   }
   function canReload() {
@@ -44,7 +47,10 @@ function useUpdates(offline: Ref<boolean>) {
     const waiting = registration?.waiting
     if (!waiting || update.value === 'updating') return
     update.value = 'updating'
-    timeout = window.setTimeout(activationFailed, activationTimeout)
+    timeout = window.setTimeout(() => {
+      if (workers?.controller && workers.controller !== controller) controllerChanged()
+      else activationFailed()
+    }, activationTimeout)
     try {
       waiting.postMessage({ type: 'SKIP_WAITING' })
     } catch {
@@ -68,11 +74,19 @@ function useUpdates(offline: Ref<boolean>) {
     controller = next
     if (firstInstall) return
     window.clearTimeout(timeout)
-    const reload = canReload() && (approved || automatic())
+    const reload = approved || automatic()
     approved = false
     update.value = 'ready'
-    // Another tab can activate the worker while this tab is editing a dish.
+    // A different tab may activate the worker while a dish or photo is being edited.
     if (!reload) return
+    if (!canReload()) {
+      reloadPending = untouched && document.hidden
+      return
+    }
+    reloadPage()
+  }
+  function reloadPage() {
+    reloadPending = false
     if (untouched) {
       try {
         sessionStorage.setItem(lastReloadKey, String(Date.now()))
@@ -92,7 +106,10 @@ function useUpdates(offline: Ref<boolean>) {
     checkWaiting()
   }
   async function checkVersion() {
-    if (!workers || document.hidden || offline.value || checking) return
+    if (!workers || document.hidden || offline.value) return
+    if (workers.controller && workers.controller !== controller) controllerChanged()
+    if (reloadPending && automatic() && canReload()) return reloadPage()
+    if (checking) return
     checkWaiting()
     if (registration?.installing || registration?.waiting || Date.now() - checked < minCheckDelay) return
     checking = true
@@ -124,6 +141,7 @@ function useUpdates(offline: Ref<boolean>) {
       window.addEventListener(event, userActivity, { capture: true, signal })
     }
     workers.addEventListener('controllerchange', controllerChanged, { signal })
+    document.addEventListener('visibilitychange', checkVersion, { signal })
     window.addEventListener('pageshow', checkVersion, { signal })
     window.addEventListener('focus', checkVersion, { signal })
     interval = window.setInterval(checkVersion, checkInterval)

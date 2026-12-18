@@ -16,7 +16,6 @@ const files = globSync(sources, { cwd: root })
 const paths = new Set(files)
 
 function importsOf(file, runtimeOnly = false) {
-  if (file.endsWith('.css')) return []
   let code = readFileSync(join(root, file), 'utf8')
   const dependencies = new Set()
   function add(specifier) {
@@ -24,6 +23,13 @@ function importsOf(file, runtimeOnly = false) {
     const path = posix.join(posix.dirname(file), specifier)
     const target = [path, path + '.ts', path + '.js', path + '/index.ts'].find((p) => paths.has(p))
     if (target) dependencies.add(target)
+  }
+  if (file.endsWith('.css')) {
+    for (const match of code
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .matchAll(/@import\s+(?:url\(\s*)?["']([^"']+)["']/gi))
+      add(match[1])
+    return [...dependencies].sort()
   }
   if (file.endsWith('.vue')) {
     const { descriptor, errors } = parse(code, { filename: file })

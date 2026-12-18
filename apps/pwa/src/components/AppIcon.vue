@@ -9,6 +9,8 @@ import {
   chevronForwardOutline,
   closeOutline,
   imageOutline,
+  searchOutline,
+  ellipsisHorizontal,
   personOutline,
   restaurantOutline,
   timeOutline,
@@ -25,6 +27,8 @@ const icons = {
   'chevron-right': chevronForwardOutline,
   'chevron-down': chevronDownOutline,
   plus: addOutline,
+  search: searchOutline,
+  more: ellipsisHorizontal,
   x: closeOutline,
   'image-plus': imageOutline,
 }

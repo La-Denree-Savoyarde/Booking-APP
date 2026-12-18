@@ -337,6 +337,7 @@ test('calendar caching, service focus, partial network failure and session expir
   await page.locator('.service-entry').click()
   await expect(page.locator('.daily-service h1')).toBeFocused()
   expect(state.reads.filter((d) => d === date)).toHaveLength(1)
+  await page.getByRole('button', { name: 'Rechercher une réservation' }).click()
   await page.getByRole('searchbox').fill('s03')
   await expect(page.locator('.service-list')).toContainText('Martin')
   await page.context().setOffline(true)
@@ -722,6 +723,168 @@ test('service releases wake lock and rolls over at Paris midnight', async ({ pag
   await page.getByRole('button', { name: 'Calendrier' }).click()
   await expect.poll(() => page.evaluate(() => window.locksHeld)).toBe(0)
 })
+test('calendar search finds a loaded customer on another date without fetching more days', async ({
+  page,
+}) => {
+  const state = await fixture(page, {
+    extraBooking: {
+      id: 'guest',
+      customer_name: 'Inès Roy',
+      customer_phone: '+33 6 12 34 56 78',
+      booking_date: '2026-12-18',
+      service_time: '12:00',
+      party_size: 2,
+      status: 'confirmed',
+      source: 'phone',
+    },
+  })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto(panel)
+  await expect.poll(() => state.reads.length).toBe(7)
+  await page.getByRole('button', { name: 'Rechercher une réservation' }).click()
+  const search = page.getByRole('searchbox')
+  await expect(search).toBeFocused()
+  await search.fill('ines')
+  const result = page.getByRole('button', { name: /Inès Roy/ })
+  await expect(result).toContainText('18 déc.')
+  await search.fill('0612345678')
+  await result.click()
+  await expect(page.getByRole('dialog')).toContainText('Inès Roy')
+  await page.getByRole('button', { name: 'Fermer', exact: true }).click()
+  await search.press('Escape')
+  await expect(search).toHaveCount(0)
+  await expect(page.locator('.booking-list')).toContainText('Inès Roy')
+  expect(state.reads).toHaveLength(7)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('service overview separates current and next and groups guests by table', async ({ page }) => {
+  await fixture(page, { services: { 6: ['12:00', '13:30'] } })
+  await page.clock.setFixedTime(new Date(date + 'T11:01:00Z'))
+  await page.goto(panel)
+  await page.locator('.service-entry').click()
+  await expect(page.locator('.sittings section').first()).toContainText('4 couverts confirmés')
+  await expect(page.locator('.sittings section').first()).toContainText('Service en cours')
+  await expect(page.locator('.sittings section').last()).toContainText('13:30')
+  await page.getByRole('button', { name: 'Par table' }).click()
+  await expect(page.getByRole('heading', { name: 'Table S03' })).toBeVisible()
+  await expect(page.locator('.service-list')).toContainText('12:00')
+  await page.getByRole('button', { name: 'Par heure' }).click()
+  await expect(page.locator('.service-list')).toContainText('Table S03')
+})
+
+test('a lost phone response is checked against the submitted day before any retry', async ({ page }) => {
+  const state = await fixture(page, { lostCreation: true })
+  await page.goto(panel)
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Nom', { exact: true }).fill('Inès Roy')
+  await dialog.getByRole('button', { name: 'Ajouter et confirmer' }).click()
+  await expect(dialog.getByRole('status')).toContainText('Doublon possible')
+  state.failDay = date
+  await dialog.getByRole('button', { name: 'Vérifier de nouveau' }).click()
+  await expect(dialog.getByRole('status')).toContainText('Vérification impossible')
+  await expect(dialog.getByRole('button', { name: 'Vérifier avant de renvoyer' })).toBeDisabled()
+  await expect(dialog.getByLabel('Nom', { exact: true })).toHaveValue('Inès Roy')
+  state.failDay = undefined
+  await dialog.getByRole('button', { name: 'Vérifier de nouveau' }).click()
+  await dialog.getByRole('button', { name: /Voir la journée/ }).click()
+  await expect(page.locator('.booking-list')).toContainText('Inès Roy')
+  expect(state.writes).toEqual(['/staff/bookings'])
+})
+
+test('calendar skeleton only replaces missing data and the service selector follows the active time', async ({
+  page,
+}) => {
+  const { promise, resolve } = Promise.withResolvers()
+  await fixture(page, { holdDay: date, dayReady: promise, services: { 6: ['12:00', '13:30', '19:00'] } })
+  await page.goto(panel)
+  try {
+    await expect(page.locator('.loading-rows')).toBeVisible()
+  } finally {
+    resolve()
+  }
+  await expect(page.locator('.loading-rows')).toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 680 })
+  const service = page.getByRole('group', { name: 'Service', exact: true })
+  const lunch = service.getByRole('button', { name: /^Midi/ })
+  await lunch.click()
+  await expect(page.locator('.booking-list')).toContainText('Martin')
+  const times = page.getByRole('group', { name: 'Créneau', exact: true })
+  await times.getByRole('button', { name: '13:30' }).click()
+  await expect(page.locator('.booking-list')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click()
+  await expect(page.locator('dialog[open] select')).toHaveValue('13:30')
+  await page.getByRole('button', { name: 'Fermer', exact: true }).click()
+  await times.getByRole('button', { name: 'Tous' }).click()
+  await expect(page.locator('.booking-list')).toContainText('Martin')
+  const selected = service.getByRole('button', { name: /Soir.*19:00/ })
+  await selected.click()
+  await expect(times).toHaveCount(0)
+  await expect(selected).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.booking-list')).toHaveCount(0)
+  const marker = page.locator('.segments span')
+  await expect(marker).toBeVisible()
+  expect((await selected.boundingBox()).y).toBe(
+    (await page.getByRole('button', { name: 'Journée', exact: true }).boundingBox()).y,
+  )
+  const bounds = await selected.boundingBox()
+  const highlight = await marker.boundingBox()
+  for (const key of ['x', 'y', 'width', 'height']) expect(highlight[key]).toBeCloseTo(bounds[key], 1)
+  await page.getByRole('button', { name: 'Journée', exact: true }).click()
+  await expect(page.locator('.booking-list')).toContainText('Martin')
+})
+
+test('motion preferences govern the dish menu and the visibility switch', async ({ page }) => {
+  const state = await fixture(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto(panel + '/#/carte')
+  const actions = page.getByRole('button', { name: 'Actions pour Fondue 0', exact: true })
+  await actions.click()
+  const menu = page.locator('.dish-actions')
+  await expect(menu).toBeVisible()
+  await expect(menu).not.toHaveCSS('animation-name', 'none')
+  const toggle = page.getByRole('switch', { name: 'Afficher Fondue 0 sur le site' })
+  await toggle.click()
+  await expect(menu).toHaveCount(0)
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await expect(toggle).toHaveText('Masqué')
+  expect(state.writes).toEqual(['/admin/menu/0'])
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await actions.click()
+  await expect(menu).toHaveCSS('animation-name', 'none')
+  await expect(toggle.locator('span')).toHaveCSS('transition-duration', '0s')
+})
+
+test('dish actions support keyboard, interrupted hold and a single deliberate deletion', async ({ page }) => {
+  const state = await fixture(page)
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.goto(panel + '/#/carte')
+  const more = page.getByRole('button', { name: 'Actions pour Fondue 0', exact: true })
+  await more.click()
+  const edit = page.getByRole('button', { name: 'Modifier', exact: true })
+  await edit.press('Escape')
+  await expect(more).toBeFocused()
+  await more.click()
+  await page.getByRole('button', { name: 'Supprimer…', exact: true }).click()
+  const remove = page.getByRole('button', { name: 'Supprimer le plat', exact: true })
+  await expect(remove).toBeFocused()
+  page.once('dialog', (d) => d.dismiss())
+  await remove.press('Enter')
+  await remove.hover()
+  await page.mouse.down()
+  await page.mouse.move(0, 0)
+  await page.mouse.up()
+  expect(state.writes).toEqual([])
+  await remove.hover()
+  await page.mouse.down()
+  await expect(remove).toContainText('Relâchez')
+  expect(state.writes).toEqual([])
+  await page.mouse.up()
+  await expect(more).toHaveCount(0)
+  expect(state.writes).toEqual(['/admin/menu/0'])
+})
+
 test('only the saved day is reloaded after confirming a reservation', async ({ page }) => {
   const state = await fixture(page, { status: 'pending' })
   await page.goto(panel)

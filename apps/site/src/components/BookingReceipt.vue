@@ -4,6 +4,7 @@ import { directions, visitingAddress as location } from '../contact'
 import { calendarFile, type BookingReceipt } from '../bookingCalendar'
 import { dateLabel, timeLabel, guestLabel } from '../bookingLabels'
 import { t } from '../publicLanguage'
+import BookingFeedback from '../../../../packages/shared/BookingFeedback.vue'
 const props = defineProps<{ receipt: BookingReceipt }>()
 const receiptHeading = ref<HTMLElement>()
 const nativeShare = ref(typeof navigator !== 'undefined' && typeof navigator.share === 'function')
@@ -47,6 +48,7 @@ onMounted(() => receiptHeading.value?.focus())
   <section class="receipt">
     <p class="receipt-brand">La Denrée Savoyarde · Yvoire</p>
     <h1 ref="receiptHeading" tabindex="-1">
+      <BookingFeedback v-if="receipt.confirmed" />
       {{
         receipt.confirmed ? t('Table confirmée', 'Table confirmed') : t('Demande reçue', 'Request received')
       }}

@@ -2,13 +2,20 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ManualReservationForm from './ManualReservationForm.vue'
 import { ApiError, NetworkError } from '../../../../packages/shared/api'
-import type { Booking } from '../reservations'
+import { servicesForDate, type Booking } from '../reservations'
+import type { PublicSchedule } from '../bookingApi'
+import { scheduleForDate } from '../schedule'
+import { groupService, serviceOverview } from '../serviceOverview'
+import { matchesBooking } from '../bookingSearch'
+import SegmentedControl from './SegmentedControl.vue'
+import BookingSearch from './BookingSearch.vue'
+import BookingFeedback from '../../../../packages/shared/BookingFeedback.vue'
+import LoadingRows from '../../../../packages/shared/LoadingRows.vue'
 import type { DayCache } from '../dayCache'
 import { formatDay, restaurantTime, restaurantToday } from '../../../../packages/shared/dates'
 import { isActive, statusLabels } from '../reservationSummary'
-import { normalizeSearch } from '../../../../packages/shared/search'
 
-const props = defineProps<{ readOnly: boolean; cache: DayCache }>()
+const props = defineProps<{ readOnly: boolean; cache: DayCache; schedule?: PublicSchedule }>()
 const heading = ref<HTMLElement>()
 defineEmits<{ close: [] }>()
 const form = ref<InstanceType<typeof ManualReservationForm>>()
@@ -20,42 +27,21 @@ const lastRead = computed(() => entry.value && restaurantTime(entry.value.readAt
 const loading = ref(false)
 const offline = ref(!navigator.onLine)
 const error = ref('')
-const groups = computed(() => {
-  const slots = new Map<string, Booking[]>()
-  for (const row of rows.value) {
-    if (!isActive(row)) continue
-    const bookings = slots.get(row.service_time) ?? []
-    bookings.push(row)
-    slots.set(row.service_time, bookings)
-  }
-  return [...slots].sort(([a], [b]) => a.localeCompare(b))
-})
-const next = computed(() => groups.value.find(([time]) => time >= restaurantTime(now.value)))
-const confirmed = computed(() =>
-  (next.value?.[1] ?? []).reduce((sum, row) => sum + (row.status === 'confirmed' ? row.party_size : 0), 0),
+const overview = computed(() =>
+  serviceOverview(
+    rows.value,
+    servicesForDate(props.schedule, day.value),
+    scheduleForDate(day.value, [], props.schedule).intervals,
+    restaurantTime(now.value),
+  ),
 )
+const grouping = ref('Par heure')
+const byTable = computed(() => grouping.value === 'Par table')
+const hasBookings = computed(() => rows.value.some(isActive))
+const notice = ref('')
 const pending = computed(() => rows.value.filter((row) => row.status === 'pending').length)
 const query = ref('')
-function searchKey(value: string) {
-  return normalizeSearch(value).replace(/[^\p{L}\p{N}]/gu, '')
-}
-const matches = computed(() => {
-  const key = searchKey(query.value)
-  if (!key) return groups.value
-  return groups.value
-    .map(
-      ([time, bookings]) =>
-        [
-          time,
-          bookings.filter((row) =>
-            [row.customer_name, row.customer_phone, row.table_label && 'Table ' + row.table_label].some(
-              (value) => value && searchKey(value).includes(key),
-            ),
-          ),
-        ] as const,
-    )
-    .filter(([, bookings]) => bookings.length)
-})
+const matches = computed(() => groupService(rows.value.filter(matchesBooking(query.value)), byTable.value))
 let timer: number
 let revision = 0
 async function refresh(force = false) {
@@ -65,6 +51,7 @@ async function refresh(force = false) {
   const date = restaurantToday(now.value)
   if (date !== day.value) {
     day.value = date
+    notice.value = ''
     query.value = ''
     props.cache.retain([date])
   }
@@ -83,6 +70,7 @@ async function refresh(force = false) {
   }
 }
 function saved(booking: Booking) {
+  notice.value = booking.status === 'confirmed' ? 'Réservation confirmée.' : 'Réservation annulée.'
   props.cache.invalidate(booking.booking_date)
   void refresh()
 }
@@ -168,12 +156,16 @@ onBeforeUnmount(() => {
     <div class="service-card">
       <p>{{ formatDay(day, { dateStyle: 'full' }) }}</p>
       <template v-if="lastRead">
-        <h2>{{ next ? 'Prochain créneau' : 'Aucun créneau à venir' }}</h2>
-        <strong v-if="next" class="next-time">{{ next[0] }}</strong>
+        <div class="sittings">
+          <section v-for="slot in overview" :key="slot.time">
+            <h2>{{ slot.label }}</h2>
+            <strong class="next-time">{{ slot.time }}</strong>
+            <span>{{ slot.covers }} {{ slot.covers === 1 ? 'couvert confirmé' : 'couverts confirmés' }}</span>
+            <span v-if="slot.pending">{{ slot.pending }} en attente</span>
+          </section>
+          <span v-if="!overview.length">Aucun créneau à venir</span>
+        </div>
         <div class="totals">
-          <span v-if="next"
-            ><b>{{ confirmed }}</b> couverts confirmés sur ce créneau</span
-          >
           <span
             ><b>{{ pending }}</b>
             {{ pending === 1 ? 'demande à traiter' : 'demandes à traiter' }} aujourd’hui</span
@@ -192,22 +184,30 @@ onBeforeUnmount(() => {
       ><input v-model="keepAwake" type="checkbox" @change="syncWake" /> Garder l’écran allumé</label
     >
     <p v-if="wakeError" role="status">{{ wakeError }}</p>
-    <label v-if="groups.length" class="search"
-      >Rechercher une réservation
-      <input v-model="query" type="search" placeholder="Nom, téléphone ou table" autocomplete="off" />
-    </label>
-    <p v-if="groups.length && !matches.length" role="status">
+    <LoadingRows v-if="loading && !lastRead" />
+    <template v-if="hasBookings || query">
+      <SegmentedControl
+        v-model="grouping"
+        label="Regrouper les réservations"
+        :options="['Par heure', 'Par table']"
+      />
+      <BookingSearch v-model="query" />
+    </template>
+    <p v-if="notice" role="status"><BookingFeedback />{{ notice }}</p>
+    <p v-if="hasBookings && !matches.length" role="status">
       Aucune réservation ne correspond à votre recherche.
     </p>
-    <section v-for="[time, bookings] in matches" :key="time">
-      <h2>{{ time }}</h2>
+    <section v-for="{ title, bookings } in matches" :key="title">
+      <h2>{{ title }}</h2>
       <div class="service-list">
         <button v-for="row in bookings" :key="row.id" type="button" @click="form?.open(row)">
           <span
             ><b>{{ row.customer_name }}</b
             ><small
               >{{ row.party_size }} pers. ·
-              {{ row.table_label ? 'Table ' + row.table_label : 'Sans table' }}</small
+              {{
+                byTable ? row.service_time : row.table_label ? 'Table ' + row.table_label : 'Sans table'
+              }}</small
             ></span
           >
           <span class="status" :class="{ pending: row.status === 'pending' }">{{
@@ -216,7 +216,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </section>
-    <p v-if="lastRead && !groups.length">Aucune réservation active aujourd’hui.</p>
+    <p v-if="lastRead && !hasBookings">Aucune réservation active aujourd’hui.</p>
     <ManualReservationForm ref="form" :reservations="rows" :read-only="readOnly || offline" @save="saved" />
   </section>
 </template>
@@ -301,23 +301,6 @@ button {
   height: 1.1rem;
   accent-color: var(--pine);
 }
-.search {
-  display: grid;
-  gap: 0.4rem;
-  margin-top: 0.8rem;
-  font-weight: 600;
-}
-.search input {
-  min-height: var(--control-height);
-  width: 100%;
-  padding: 0.6rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  background: var(--paper);
-  color: var(--ink);
-  font: inherit;
-  font-weight: 400;
-}
 .service-list {
   border: 1px solid var(--line);
   border-radius: 1rem;
@@ -358,16 +341,13 @@ button {
     width: 100%;
   }
 }
-@container (min-width: 34rem) {
-  .service-card {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .totals {
-    grid-column: 2;
-    grid-row: 1 / 4;
-    border: none;
-    padding: 0;
-  }
+.sittings span {
+  display: block;
+}
+.sittings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.75rem;
+  padding-block: 0.6rem 0.9rem;
 }
 </style>

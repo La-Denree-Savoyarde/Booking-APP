@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import StaffButton from '../components/StaffButton.vue'
 import StaffDialog from '../components/StaffDialog.vue'
+import DishActions from '../components/DishActions.vue'
+import HoldDelete from '../components/HoldDelete.vue'
+import LoadingRows from '../../../../packages/shared/LoadingRows.vue'
 import { inject, computed, onActivated, onDeactivated, ref } from 'vue'
 import { useDishPhoto } from '../useDishPhoto'
 import { useDishForm } from '../useDishForm'
@@ -27,6 +30,8 @@ const { customSections, sectionOptions, groups, rubric, visibility, search, uniq
   useMenuSections(items)
 const customSection = computed(() => customSections.value.get(category.value))
 const sectionDialog = ref<InstanceType<typeof StaffDialog>>()
+const deleteDish = ref<InstanceType<typeof HoldDelete>>()
+const canReorder = computed(() => !search.value.trim() && visibility.value === 'all')
 const sectionName = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -81,8 +86,7 @@ function cancelPhotoChoice() {
 }
 
 function removePhoto(item: MenuItem) {
-  if (!window.confirm('Supprimer définitivement la photo de « ' + item.title + ' » ? Le plat sera conservé.'))
-    return
+  if (offline.value || photoBusy.value) return
   void run(async () => {
     await verifyItem(item)
     await api.removePhoto(item.id)
@@ -163,7 +167,8 @@ function move(item: MenuItem, delta: -1 | 1) {
     } finally {
       if (previewOpen.value) await loadPreview()
     }
-    editingItem.value = items.value?.find((i) => i.id === item.id) ?? item
+    if (editingItem.value?.id === item.id)
+      editingItem.value = items.value?.find((i) => i.id === item.id) ?? item
     if (failed)
       throw new Error(
         'Le déplacement a pu être enregistré en partie. La liste a été relue. Vérifiez l’ordre puis réessayez.',
@@ -173,12 +178,7 @@ function move(item: MenuItem, delta: -1 | 1) {
 }
 
 function removeItem(item: MenuItem) {
-  if (
-    !window.confirm(
-      `Supprimer définitivement « ${item.title} » de la carte ? Pour le conserver, vous pouvez simplement le masquer.`,
-    )
-  )
-    return
+  if (offline.value || photoBusy.value) return
   void run(async () => {
     await verifyItem(item)
     await api.remove(item.id)
@@ -243,6 +243,11 @@ function resetForm() {
 function editItem(item: MenuItem) {
   error.value = notice.value = ''
   return openFields(item)
+}
+
+async function reviewDeletion(item: MenuItem) {
+  await editItem(item)
+  deleteDish.value?.focus()
 }
 
 function cancelEdit() {
@@ -334,6 +339,7 @@ function changeVisibility(item: MenuItem) {
       {{ items.filter((i) => i.is_visible).length }} sur {{ items.length }} visibles sur le site
     </p>
     <p v-if="busy" role="status">Chargement…</p>
+    <LoadingRows v-if="busy && !items" />
     <p v-if="notice" class="note" role="status">{{ notice }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <input v-model="search" type="search" aria-label="Rechercher un plat" placeholder="Rechercher un plat" />
@@ -363,7 +369,7 @@ function changeVisibility(item: MenuItem) {
     <section v-if="previewOpen" class="note">
       <h2>Carte du site</h2>
       <p v-if="previewError" role="alert">{{ previewError }}</p>
-      <p v-else-if="!publicItems">Chargement…</p>
+      <LoadingRows v-else-if="!publicItems" />
       <p v-else-if="!publicItems.length">Aucun plat visible.</p>
       <section v-for="group in previewGroups" :key="group.id">
         <h3>{{ group.name }}</h3>
@@ -386,7 +392,7 @@ function changeVisibility(item: MenuItem) {
       <h3>{{ group.name }}</h3>
       <small v-if="!group.category">Touchez un plat pour choisir sa rubrique.</small>
       <div class="box">
-        <div v-for="item in group.dishes" :key="item.id" class="row line">
+        <div v-for="(item, index) in group.dishes" :key="item.id" class="row line">
           <button
             class="plain row grow dish"
             :disabled="busy || offline"
@@ -416,6 +422,15 @@ function changeVisibility(item: MenuItem) {
           >
             <span></span>{{ item.is_visible ? 'Visible' : 'Masqué' }}
           </button>
+          <DishActions
+            :name="item.title"
+            :disabled="busy || offline"
+            :can-raise="!!group.category && canReorder && index > 0"
+            :can-lower="!!group.category && canReorder && index < group.dishes.length - 1"
+            @edit="editItem(item)"
+            @move="move(item, $event)"
+            @remove="reviewDeletion(item)"
+          />
         </div>
       </div>
     </section>
@@ -500,9 +515,13 @@ function changeVisibility(item: MenuItem) {
           </div>
           <template v-else-if="photo && editingItem">
             <img class="preview" :src="photo" alt="Photo actuelle du plat" />
-            <StaffButton variant="danger" wide type="button" @click="removePhoto(editingItem)"
-              >Supprimer la photo</StaffButton
-            >
+            <HoldDelete
+              label="Supprimer la photo"
+              :question="
+                'Supprimer définitivement la photo de « ' + editingItem.title + ' » ? Le plat sera conservé.'
+              "
+              @remove="removePhoto(editingItem)"
+            />
           </template>
           <template v-if="editingItem && categoryOf(editingItem) && category === categoryOf(editingItem)">
             <h3>Ordre dans la rubrique</h3>
@@ -524,9 +543,17 @@ function changeVisibility(item: MenuItem) {
           <StaffButton variant="primary" wide type="submit">{{
             busy ? 'Enregistrement…' : 'Enregistrer'
           }}</StaffButton>
-          <StaffButton v-if="editingItem" type="button" variant="danger" wide @click="removeItem(editingItem)"
-            >Supprimer le plat</StaffButton
-          >
+          <HoldDelete
+            v-if="editingItem"
+            ref="deleteDish"
+            label="Supprimer le plat"
+            :question="
+              'Supprimer définitivement « ' +
+              editingItem.title +
+              ' » de la carte ? Pour le conserver, vous pouvez simplement le masquer.'
+            "
+            @remove="removeItem(editingItem)"
+          />
         </fieldset>
       </form>
     </StaffDialog>
@@ -554,9 +581,26 @@ function changeVisibility(item: MenuItem) {
     grid-column: 1 / -1;
   }
 }
+.admin .line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4rem var(--control-height);
+  column-gap: 4px;
+}
 .admin .dish {
   padding: 0;
   overflow-wrap: anywhere;
+}
+@media (max-width: 380px) {
+  .admin .line {
+    padding-inline: 6px;
+  }
+  .admin .dish {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .admin .dish .grow {
+    min-width: min(100%, 5rem);
+  }
 }
 .dish img,
 .placeholder {
@@ -580,6 +624,7 @@ function changeVisibility(item: MenuItem) {
   border-radius: 20px;
   background: #657872;
   margin: 0 auto 0.25rem;
+  transition: background var(--motion-fast);
 }
 .toggle span::before {
   content: '';
@@ -588,12 +633,21 @@ function changeVisibility(item: MenuItem) {
   height: 19px;
   background: white;
   border-radius: 100%;
+  transition: transform var(--motion-slide) var(--motion-spring);
+}
+.toggle:active span::before {
+  transform: scaleX(1.28) scaleY(0.88);
+  transform-origin: left;
 }
 .toggle[aria-checked='true'] span {
   background: #13765d;
 }
 .toggle[aria-checked='true'] span::before {
-  margin-left: auto;
+  transform: translateX(19px);
+}
+.toggle[aria-checked='true']:active span::before {
+  transform-origin: right;
+  transform: translateX(19px) scaleX(1.28) scaleY(0.88);
 }
 .preview {
   display: block;

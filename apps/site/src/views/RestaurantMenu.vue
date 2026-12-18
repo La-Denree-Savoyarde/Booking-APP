@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, ref, toRef, watch } from 'vue'
 import { publishedPhoto, type MenuItem } from '../../../../packages/shared/menuApi'
 import { categories, groupMenu, type Category } from '../../../../packages/shared/menuOrder'
 import Picture from '../components/Picture.vue'
+import LoadingRows from '../../../../packages/shared/LoadingRows.vue'
 import pictures from '../pictures.json'
 import { focusAndScroll } from '../focusAndScroll'
 import { phone } from '../contact'
@@ -94,7 +95,10 @@ onUnmounted(() => sections?.disconnect())
     {{ t('Une question sur les allergènes ? Appelez-nous au', 'Questions about allergens? Call us at') }}
     <a :href="phone.href">{{ phone.international }}</a>.
   </p>
-  <p v-if="loading && !items.length" role="status">{{ t('Chargement…', 'Loading…') }}</p>
+  <template v-if="loading && !items.length">
+    <p role="status">{{ t('Chargement…', 'Loading…') }}</p>
+    <LoadingRows />
+  </template>
   <p v-else-if="failed" role="alert">
     {{ t('Actualisation impossible.', 'Refresh failed.') }} {{ freshness }}
     <button @click="$emit('retry')">{{ t('Réessayer', 'Retry') }}</button>
