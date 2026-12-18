@@ -6,7 +6,6 @@ import AppIcon from './components/AppIcon.vue'
 import LoginAdmin from './views/LoginAdmin.vue'
 import { usePwa } from './usePwa'
 import { useStaffSession } from './useStaffSession'
-import { allowMotion } from '../../../packages/shared/transition'
 
 const feedback = {
   delay: 150,
@@ -64,6 +63,7 @@ const view = computed(() => {
   const requested = route.name as keyof typeof icons
   return navigation.value.includes(requested) ? requested : 'calendar'
 })
+const activeTab = computed(() => navigation.value.findIndex((id) => id === view.value))
 watch(
   [ready, view, () => route.name],
   () => {
@@ -174,7 +174,17 @@ watch(
     </main>
 
     <nav v-if="session" class="service-nav" aria-label="Navigation principale">
-      <RouterLink :view-transition="allowMotion()" v-for="id in navigation" :key="id" :to="{ name: id }">
+      <span
+        class="nav-marker"
+        aria-hidden="true"
+        :style="{ transform: 'translateX(' + activeTab * 100 + '%)' }"
+      ></span>
+      <RouterLink
+        v-for="(id, index) in navigation"
+        :key="id"
+        :to="{ name: id }"
+        :style="{ gridColumn: index + 1 }"
+      >
         <AppIcon :name="icons[id]" />{{ views[id] }}
       </RouterLink>
     </nav>
@@ -183,6 +193,7 @@ watch(
 
 <style>
 .service-shell {
+  -webkit-tap-highlight-color: transparent;
   --paper: #fff;
   --bg: #f6f6ef;
   --ink: #173831;
@@ -224,6 +235,11 @@ watch(
 .service-shell :focus-visible {
   outline: 3px solid #a75c15;
   outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .service-shell :is(button:enabled, summary):active {
+    opacity: 0.8;
+  }
 }
 .service-top {
   position: sticky;
@@ -282,14 +298,24 @@ watch(
   position: sticky;
   z-index: 2;
   bottom: 0;
-  display: flex;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
   padding: 6px calc(6px + var(--safe-right)) max(6px, var(--safe-bottom)) calc(6px + var(--safe-left));
   background: var(--paper);
   border-top: 1px solid var(--line);
 }
+/* The marker shares the first link's cell, even with only two staff tabs. */
+.nav-marker {
+  grid-area: 1 / 1;
+  pointer-events: none;
+  border-radius: var(--control-radius);
+  background: var(--pine);
+  transition: transform var(--motion-slide) var(--motion-spring);
+}
 .service-nav a {
+  position: relative;
+  grid-row: 1;
   display: flex;
-  flex: 1 1 0;
   align-items: center;
   flex-direction: column;
   justify-content: center;
@@ -300,10 +326,10 @@ watch(
   font-size: 13px;
   font-weight: 550;
   text-decoration: none;
+  transition: color var(--motion-fast);
 }
 .service-nav a[aria-current='page'] {
-  color: var(--ink);
-  background: var(--mint);
+  color: white;
 }
 .account {
   position: relative;

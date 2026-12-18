@@ -7,6 +7,7 @@ import LoadingRows from '../../../../packages/shared/LoadingRows.vue'
 import { inject, computed, onActivated, onDeactivated, ref } from 'vue'
 import { useDishPhoto } from '../useDishPhoto'
 import { useDishForm } from '../useDishForm'
+import { useDishVisibility } from '../useDishVisibility'
 import { useMenuSections } from '../useMenuSections'
 import AppIcon from '../components/AppIcon.vue'
 import '../adminForms.css'
@@ -26,6 +27,7 @@ const formatPrice = new Intl.NumberFormat('fr-FR', { style: 'currency', currency
 
 const api = createMenuApi()
 const items = ref<MenuItem[]>()
+const { pending, failure: visibilityError, confirmation, toggle } = useDishVisibility(api, items)
 const { customSections, sectionOptions, groups, rubric, visibility, search, uniqueSectionKey } =
   useMenuSections(items)
 const customSection = computed(() => customSections.value.get(category.value))
@@ -195,6 +197,8 @@ async function run(action: () => Promise<void>) {
   notice.value = ''
   busy.value = true
   try {
+    // Other menu operations can reload or reorder the entire list.
+    if (pending.size) await Promise.all(pending.values())
     await action()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Une erreur est survenue.'
@@ -204,18 +208,22 @@ async function run(action: () => Promise<void>) {
 }
 
 onActivated(() => {
+  if (pending.size) return
   void run(async () => {
     await loadMenu()
     if (previewOpen.value) await loadPreview()
   })
 })
 
+let previewRequest = 0
 async function loadPreview() {
-  publicItems.value = undefined
+  const request = ++previewRequest
   previewError.value = ''
   try {
-    publicItems.value = await api.listPublic()
+    const published = await api.listPublic()
+    if (request === previewRequest) publicItems.value = published
   } catch (cause) {
+    if (request !== previewRequest) return
     previewError.value = cause instanceof Error ? cause.message : 'L’aperçu est indisponible.'
   }
 }
@@ -224,9 +232,14 @@ function togglePreview() {
   if (busy.value) return
   previewOpen.value = !previewOpen.value
   if (previewOpen.value) void run(loadPreview)
+  else {
+    previewRequest++
+    publicItems.value = undefined
+  }
 }
 
 function refresh() {
+  visibilityError.value = ''
   void run(async () => {
     await loadMenu()
     notice.value = 'Carte actualisée.'
@@ -315,16 +328,10 @@ function saveItem() {
   })
 }
 
-function changeVisibility(item: MenuItem) {
-  void run(async () => {
-    const latest = await verifyItem(item)
-    const updated = await api.setVisibility(latest, !item.is_visible)
-    items.value = sortItems(
-      (items.value ?? []).map((existing) => (existing.id === updated.id ? updated : existing)),
-    )
-    notice.value = `« ${updated.title} » est maintenant ${updated.is_visible ? 'visible' : 'masqué'} sur le site.`
-    if (previewOpen.value) await loadPreview()
-  })
+async function changeVisibility(item: MenuItem) {
+  if (busy.value || offline.value || pending.has(item.id)) return
+  await toggle(item)
+  if (previewOpen.value && !pending.size && !busy.value) await loadPreview()
 }
 </script>
 <template>
@@ -342,6 +349,13 @@ function changeVisibility(item: MenuItem) {
     <LoadingRows v-if="busy && !items" />
     <p v-if="notice" class="note" role="status">{{ notice }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
+    <div class="visibility-status" role="status">{{ confirmation }}</div>
+    <div v-if="visibilityError" role="alert" class="visibility-error">
+      {{ visibilityError }}
+      <button class="plain" aria-label="Fermer le message" @click="visibilityError = ''">
+        <AppIcon name="x" />
+      </button>
+    </div>
     <input v-model="search" type="search" aria-label="Rechercher un plat" placeholder="Rechercher un plat" />
     <div class="row filters">
       <select v-model="rubric" aria-label="Rubrique">
@@ -392,10 +406,15 @@ function changeVisibility(item: MenuItem) {
       <h3>{{ group.name }}</h3>
       <small v-if="!group.category">Touchez un plat pour choisir sa rubrique.</small>
       <div class="box">
-        <div v-for="(item, index) in group.dishes" :key="item.id" class="row line">
+        <div
+          v-for="(item, index) in group.dishes"
+          :key="item.id"
+          class="row line"
+          :class="{ saving: pending.has(item.id) }"
+        >
           <button
             class="plain row grow dish"
-            :disabled="busy || offline"
+            :disabled="busy || offline || pending.has(item.id)"
             :aria-label="'Modifier ' + item.title"
             @click="editItem(item)"
           >
@@ -416,15 +435,17 @@ function changeVisibility(item: MenuItem) {
             class="plain toggle"
             role="switch"
             :aria-label="'Afficher ' + item.title + ' sur le site'"
-            :aria-checked="item.is_visible"
+            :aria-checked="pending.has(item.id) ? !item.is_visible : item.is_visible"
+            :aria-busy="pending.has(item.id) || undefined"
+            :aria-disabled="pending.has(item.id) || undefined"
             :disabled="busy || offline"
             @click="changeVisibility(item)"
           >
-            <span></span>{{ item.is_visible ? 'Visible' : 'Masqué' }}
+            <span></span>{{ pending.has(item.id) ? 'Envoi…' : item.is_visible ? 'Visible' : 'Masqué' }}
           </button>
           <DishActions
             :name="item.title"
-            :disabled="busy || offline"
+            :disabled="busy || offline || pending.has(item.id)"
             :can-raise="!!group.category && canReorder && index > 0"
             :can-lower="!!group.category && canReorder && index < group.dishes.length - 1"
             @edit="editItem(item)"
@@ -616,6 +637,34 @@ function changeVisibility(item: MenuItem) {
 .admin .toggle {
   flex: 0 0 4.75em;
   font-size: 0.8rem;
+}
+.admin .line.saving button {
+  cursor: progress;
+  opacity: 1;
+}
+.visibility-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.admin .visibility-error {
+  position: fixed;
+  z-index: 4;
+  bottom: calc(76px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(94%, 34rem);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 3px 16px #38130c26;
+}
+.visibility-error button {
+  flex: none;
+  width: var(--control-height);
 }
 .toggle span {
   display: block;

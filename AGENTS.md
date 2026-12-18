@@ -24,6 +24,8 @@ flowchart LR
 
   pwa["PWA · main.ts"] --> shell["App.vue"]
   shell --> menu["MenuAdmin.vue"]
+  menu --> visibility["useDishVisibility.ts"]
+  visibility --> dishApi["pwa/src/menuApi.ts"]
   menu --> form["useDishForm.ts"]
   form --> order
   menu --> order
@@ -85,6 +87,8 @@ Les vues sont dans `src/views/`, les composants dans `src/components/` et les mo
 - La [recherche du calendrier](apps/pwa/src/components/CalendarSearch.vue) parcourt uniquement les jours déjà en mémoire pour la session. Le [mode service](apps/pwa/src/components/DailyService.vue) reste limité au jour de Paris. Les deux écrans utilisent la [recherche extensible](apps/pwa/src/components/BookingSearch.vue) et le [sélecteur](apps/pwa/src/components/SegmentedControl.vue). Le [regroupement par table](apps/pwa/src/serviceOverview.ts) garde les réservations sans table. Tests [service](apps/pwa/tests/service.test.mjs), « calendar search » et « service overview ».
 - La [saisie au téléphone](apps/pwa/src/components/ManualReservationForm.vue) vérifie le jour soumis après une création incertaine. La [comparaison](apps/pwa/src/bookingSearch.ts) signale les correspondances possibles. Aucun renvoi automatique. Tester « a lost phone response ».
 - Les [actions sur un plat](apps/pwa/src/components/DishActions.vue) ouvrent la fiche avant toute [suppression](apps/pwa/src/components/HoldDelete.vue). Tester « dish actions » et « admin removes only ».
+- La [visibilité des plats](apps/pwa/src/useDishVisibility.ts) est suivie par identifiant. Le bouton réagit dès le toucher, la liste et les filtres changent après confirmation. Préserver la relecture avant le PUT complet et vérifier une réponse perdue sans renvoyer le PUT. Tester « slow visibility save » et « visibility rolls back ».
+- La [navigation de la PWA](apps/pwa/src/App.vue) déplace le fond vert entre les liens accessibles au rôle connecté. La surbrillance tactile native est transparente dans la PWA et le focus clavier reste visible. Tester « navigation slides » et « employee cannot ».
 - Les [animations](packages/shared/motion.css), [indicateurs de chargement](packages/shared/LoadingRows.vue) et [retours de réservation](packages/shared/BookingFeedback.vue) sont partagés. Tester « calendar skeleton » et « motion preferences ». Pour les [mises à jour entre onglets](apps/pwa/src/usePwa.ts), lancer les [scénarios avec service worker](tests/pwa-update.spec.mjs).
 
 ## Vérifier l’impact

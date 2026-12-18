@@ -835,6 +835,104 @@ test('calendar skeleton only replaces missing data and the service selector foll
   await expect(page.locator('.booking-list')).toContainText('Martin')
 })
 
+test.describe('staff touch controls', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 780 } })
+
+  test('navigation slides between tabs without a native tap overlay', async ({ page, browserName }) => {
+    await fixture(page, { services: { 6: ['12:00', '19:00'] } })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto(panel)
+    const marker = page.locator('.nav-marker')
+    const menu = page.getByRole('link', { name: 'Carte', exact: true })
+    const hours = page.getByRole('link', { name: 'Horaires' })
+    const lunch = page.getByRole('button', { name: /^Midi/ })
+    await expect(lunch).toBeVisible()
+    if (browserName === 'chromium') {
+      for (const control of [menu, lunch, page.getByRole('button', { name: 'Ajouter', exact: true })]) {
+        await expect(control).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)')
+      }
+    }
+    await lunch.tap()
+    await expect(lunch).toHaveAttribute('aria-pressed', 'true')
+    await expect(marker).toHaveCSS('transition-property', 'transform')
+    await expect(marker).not.toHaveCSS('transition-duration', '0s')
+    for (const link of [menu, hours]) {
+      await link.tap()
+      await expect(link).toHaveAttribute('aria-current', 'page')
+      await expect
+        .poll(async () => Math.abs((await link.boundingBox()).x - (await marker.boundingBox()).x))
+        .toBeLessThan(0.1)
+      expect((await marker.boundingBox()).width).toBeCloseTo((await link.boundingBox()).width, 1)
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(marker).toHaveCSS('transition-duration', '0s')
+    await expect(page.getByRole('heading', { name: 'Mes horaires' })).toBeVisible()
+    await hours.focus()
+    await page.keyboard.press('Shift+Tab')
+    // WebKit can skip links during tab traversal. Check keyboard focus and activation there too.
+    if (browserName === 'webkit') await menu.focus()
+    await expect(menu).toBeFocused()
+    await expect(menu).toHaveCSS('outline-style', 'solid')
+    await page.keyboard.press('Enter')
+    await expect(menu).toHaveAttribute('aria-current', 'page')
+  })
+
+  test('a slow visibility save leaves the menu in place and other switches usable', async ({ page }) => {
+    const { promise, resolve } = Promise.withResolvers()
+    const state = await fixture(page, { holdDish: '10', dishReady: promise, photos: true })
+    await page.goto(panel + '/#/carte')
+    const toggle = page.getByRole('switch', { name: 'Afficher Fondue 10 sur le site' })
+    const next = page.getByRole('switch', { name: 'Afficher Fondue 11 sur le site' })
+    const image = page.getByRole('button', { name: 'Modifier Fondue 10', exact: true }).locator('img')
+    await expect(toggle).toBeEnabled()
+    await toggle.evaluate((button) => button.scrollIntoView({ block: 'center' }))
+    const before = await toggle.boundingBox()
+    const scroll = await page.evaluate(() => window.scrollY)
+    expect(scroll).toBeGreaterThan(0)
+    try {
+      await toggle.tap()
+      await expect(toggle).toHaveAttribute('aria-checked', 'false')
+      await expect(toggle).toHaveAttribute('aria-busy', 'true')
+      await expect(page.getByText('Chargement…', { exact: true })).toHaveCount(0)
+      await expect(next).toBeEnabled()
+      await expect(page.getByRole('button', { name: 'Ajouter', exact: true })).toBeEnabled()
+      await expect.poll(() => state.writes.length).toBe(1)
+      await page.touchscreen.tap(before.x + 10, before.y + 10)
+      await next.tap()
+      await expect(next).toHaveText('Masqué')
+      await expect(toggle).toHaveText('Envoi…')
+      expect(await toggle.boundingBox()).toEqual(before)
+    } finally {
+      resolve()
+    }
+    await expect(toggle).toHaveText('Masqué')
+    await expect(image).toHaveAttribute('src', '/icon-192.png?item=10')
+    expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+    expect(await toggle.boundingBox()).toEqual(before)
+    expect(state.writes).toEqual(['/admin/menu/10', '/admin/menu/11'])
+    expect(state.menuReads).toBe(3)
+  })
+})
+
+test('visibility rolls back on refusal and reconciles a lost response without replay', async ({ page }) => {
+  const state = await fixture(page, { refuseDish: '0' })
+  await page.goto(panel + '/#/carte')
+  const toggle = page.getByRole('switch', { name: 'Afficher Fondue 0 sur le site' })
+  await toggle.click()
+  await expect(page.getByRole('alert')).toContainText('refusé')
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  state.refuseDish = undefined
+  state.loseDishResponse = '0'
+  await toggle.click()
+  await expect(toggle).toHaveText('Masqué')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  state.price = 1990
+  await page.getByRole('switch', { name: 'Afficher Fondue 1 sur le site' }).click()
+  await expect(page.getByRole('alert')).toContainText('a changé')
+  await expect(page.getByRole('button', { name: 'Modifier Fondue 1', exact: true })).toContainText('19,90')
+  expect(state.writes).toEqual(['/admin/menu/0', '/admin/menu/0'])
+})
+
 test('motion preferences govern the dish menu and the visibility switch', async ({ page }) => {
   const state = await fixture(page)
   await page.emulateMedia({ reducedMotion: 'no-preference' })

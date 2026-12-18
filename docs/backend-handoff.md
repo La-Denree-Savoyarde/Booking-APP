@@ -2,9 +2,53 @@
 
 **Booking-APP · Public website and staff PWA · Frontend only**
 
-**No backend rollout is required.** Both clients keep the existing `/api/v1` routes, request bodies, response formats and authentication. This release adds no migrations, secrets or deployment steps. The main change visible in API logs is an extra day read when the PWA cannot verify a phone booking. Local checks used simulated HTTP responses. The deployed API still needs independent verification.
+**No backend rollout is required.** Both clients keep the existing `/api/v1` routes, request bodies, response formats and authentication. This release adds no migrations, secrets or deployment steps. Local checks used simulated HTTP responses. The deployed API still needs independent verification.
 
-## What changed since `4160e04`
+## Android PWA changes since `495f607`
+
+### Dish visibility and expected API traffic
+
+The switch moves as soon as the user taps it. “Envoi…” marks the change as pending. The rest of the menu stays interactive, with the current scroll position, photos and search filters intact. Counts and filtered rows change only after confirmation. A dish can therefore leave the “Visibles” filter once the server confirms it is hidden.
+
+The switch still needs a fresh menu read because the existing endpoint accepts a full dish update. The PWA now checks the response without replacing the displayed list. Paths below are relative to `/api/v1` and exclude the initial screen load.
+
+| Scenario | Expected requests and result |
+| --- | --- |
+| Hide a dish | One `GET /admin/menu` followed by one `PUT /admin/menu/{id}`. A valid reply for the same ID with the requested `is_visible` value updates that row. |
+| Tap the same switch again during a save | The pending operation absorbs repeated taps. No second write is sent. |
+| Toggle two different dishes quickly | Two independent GET/PUT pairs can overlap and finish in either order. Operations that reload or reorder the list wait for pending saves to finish. |
+| Another editor changed the price, text, photo, rank, section or visibility, or removed the dish | The initial GET detects the conflict. The PWA updates or removes the affected row, warns the operator and skips the PUT. |
+| The initial read fails or the server refuses the write | The switch returns to its last known state. A failed initial read sends no PUT. The normal session expiry flow still applies to HTTP 401. |
+| The PUT response is lost, returns HTTP 5xx, fails dish validation or reports an unexpected visibility value | The PWA makes one additional `GET /admin/menu` and never replays the PUT automatically. It uses the returned row if available. If the read fails, it keeps the last known state and warns the operator. A reply with a different dish ID raises a separate error and asks for a refresh. |
+| The public preview is open | A final `GET /menu` refreshes the preview after pending switches settle. The previous preview stays visible during the read. |
+
+For example, hiding `dish-7` uses `PUT /admin/menu/dish-7` with the following JSON body.
+
+```json
+{
+  "title": "Fondue",
+  "description": "Au fromage",
+  "price_cents": 2450,
+  "display_order": 104000001,
+  "is_visible": false
+}
+```
+
+Return the saved dish object with `"id": "dish-7"` and the saved fields. A bare `204` cannot confirm this write. A visibility change sends no photo data. Preserve any existing photo and the [custom section encoding](../packages/shared/menuSections.ts).
+
+**Concurrency limit.** The read and write are separate requests. An edit committed between them can still race with the PUT. A future conditional write or a visibility-only endpoint could address this. Neither is required for this release.
+
+### Navigation and touch feedback
+
+The bottom navigation now slides one green highlight between the existing routes, using the same timing as the service selector. It follows the two employee tabs or three admin tabs. The PWA suppresses the native blue touch highlight and keeps keyboard focus and reduced-motion behavior. These changes add no API requests or permissions.
+
+### Staging checks for the backend developer
+
+Use disposable dishes in an isolated environment. Delay the first PUT, tap its switch twice, then change a second dish. Confirm one write per ID, stable scroll position and correct final values after a refresh. Next, save a price change from another session before tapping the first switch. Verify that no stale PUT overwrites the new price. Finally, commit a PUT and drop its response. Verify one follow-up GET and no duplicate write.
+
+See [per-dish state and recovery](../apps/pwa/src/useDishVisibility.ts), [the menu editor](../apps/pwa/src/views/MenuAdmin.vue), [API serialization](../apps/pwa/src/menuApi.ts) and [the navigation shell](../apps/pwa/src/App.vue).
+
+## Booking and service changes in `495f607`
 
 ### Recovering a phone booking after a lost response
 
@@ -33,7 +77,7 @@ See [calendar search](../apps/pwa/src/components/CalendarSearch.vue), [service s
 
 ### Menu actions, booking feedback and app updates
 
-- The visibility switch reflects the saved dish. The action menu opens editing, ordering or deletion review. The editor rereads `GET /admin/menu` to detect stale items before writing. Reordering can still send multiple full-item PUTs.
+- The action menu opens editing, ordering or deletion review. Reordering can still send multiple full-item PUTs.
 - Selecting delete opens the dish editor. Holding for 1.1 seconds and releasing on the button confirms deletion. A short click or keyboard activation asks for confirmation. An interrupted hold cancels the gesture. Both confirmation paths use the same `DELETE /admin/menu/{id}`. Removing only a photo uses the separate photo route.
 - The public receipt reserves the confirmation mark for `confirmed`. A `pending` response still tells the guest that the restaurant must confirm. Loading placeholders, progress indicators and reduced-motion styles are local UI changes. Public conflicts keep the existing date-selection flow.
 - A background tab rechecks the service worker when it becomes visible. Automatic reloads are limited to untouched launches that are visible, online and free of open dialogs. A worker activated in another tab should leave an open dish editor and its selected photo intact.
@@ -231,11 +275,12 @@ try { pnpm build } finally { Remove-Item Env:PRERENDER_OFFLINE }
 pnpm test:e2e
 ```
 
-Local verification passed 36 unit tests, both application builds and 12 generated page checks. A full Playwright run passed 142 cases across Chromium, Firefox and WebKit. The offline cache inspection runs only on Chromium, accounting for two skips. After the final meal filter adjustment, the selector passed on all three engines and six related scenarios passed again on Chromium. These runs used [simulated responses](../tests/fixture.mjs).
+Local verification passed 36 unit tests, both application builds and 12 generated page checks. A full Playwright run passed 151 cases across Chromium, Firefox and WebKit. The offline cache inspection runs only on Chromium, accounting for two skips. These runs used [simulated responses](../tests/fixture.mjs). The Android layout was reviewed with Pixel 7 emulation. A physical Android device still needs a smoke test.
 
-For targeted regression checks, see [service and search tests](../apps/pwa/tests/service.test.mjs), [multi-tab updates](../tests/pwa-update.spec.mjs) and the [browser scenarios](../tests/restaurant.spec.mjs). After the offline build, run the following command.
+For targeted regression checks, see [service and search tests](../apps/pwa/tests/service.test.mjs), [multi-tab updates](../tests/pwa-update.spec.mjs) and the [browser scenarios](../tests/restaurant.spec.mjs). After the offline build, run the relevant group.
 
 ```powershell
+pnpm exec playwright test -g "staff touch controls|visibility rolls back|motion preferences|stale menu edit|employee cannot"
 pnpm exec playwright test -g "lost phone response|calendar search|calendar skeleton|service overview|dish actions|motion preferences|background checks"
 ```
 

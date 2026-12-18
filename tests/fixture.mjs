@@ -2,6 +2,7 @@ import { site, panel, built } from './servers.mjs'
 
 export const date = '2026-12-19'
 export const fixture = async (page, options = {}) => {
+  const savedDishes = new Map()
   const state = {
     reads: [],
     writes: [],
@@ -75,9 +76,17 @@ export const fixture = async (page, options = {}) => {
       state.created = { ...req.postDataJSON(), id: 'new' }
       return send(state.created)
     }
-    if (path === '/admin/menu/0') {
+    if (/^\/admin\/menu\/\d+$/.test(path)) {
       if (req.method() === 'DELETE') return route.fulfill({ status: 204 })
-      if (req.method() === 'PUT') return send({ id: '0', ...req.postDataJSON() })
+      if (req.method() === 'PUT') {
+        const id = path.split('/').pop()
+        if (state.holdDish === id) await state.dishReady
+        if (state.refuseDish === id) return route.fulfill({ status: 400, json: {} })
+        const saved = { id, ...req.postDataJSON() }
+        savedDishes.set(id, saved)
+        if (state.loseDishResponse === id) return route.abort()
+        return send(saved)
+      }
     }
     if (path === '/admin/menu/0/photo' || path === '/admin/menu/new/photo') {
       if (state.failPhoto) return route.fulfill({ status: 500, json: {} })
@@ -100,6 +109,7 @@ export const fixture = async (page, options = {}) => {
         price_cents: state.price ?? 1700,
         is_visible: i !== 51,
         display_order: (i < 26 ? 104000000 : 101000000) + i,
+        ...savedDishes.get(String(i)),
         photo_url:
           state.uploadId === String(i)
             ? '/uploads/plat.jpg'
