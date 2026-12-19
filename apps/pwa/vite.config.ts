@@ -1,3 +1,4 @@
+import { securityPolicy } from '../../scripts/securityPolicy.mjs'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -17,6 +18,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [
+    securityPolicy(mode, 'pwa'),
     vue(),
     VitePWA({
       // usePwa owns registration and decides when a tab can safely reload.

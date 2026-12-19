@@ -190,6 +190,10 @@ Comparer chaque `Caddyfile.before-*` et `Caddyfile.public-backup.*` au fichier a
 
 Le workflow frontend transfère les fichiers compilés. L’installation et le rechargement de la règle Caddy sur le VPS s’effectuent séparément. Pour tester le même fragment localement, définir `LDS_SITE_ROOT` vers le dossier `apps/site/dist` compilé, importer le fragment dans un hôte HTTP local, puis lancer `node apps/site/verify-build.mjs --preview=http://127.0.0.1:8180` depuis la racine du dépôt.
 
+Dans le bloc de `staff.ladenreesavoyarde.fr`, importer [staff-headers.caddy](apps/pwa/deploy/staff-headers.caddy) en conservant le routage existant. Les deux applications intègrent aussi leur CSP dans le HTML compilé. Si l’adresse de l’API change, adapter les deux fragments Caddy en même temps que la configuration Vite. Les photos distantes doivent provenir de `/uploads/` sur cet hôte. Le site public limite les appels à cette API à la carte, aux horaires et aux réservations. Le contrôle des origines sur l’API reste nécessaire.
+
+Le build public copie aussi `site.webmanifest` vers `manifest.webmanifest` pour écraser le manifeste historique du personnel lors du transfert. Après publication, vérifier les deux URL et purger leur cache si une ancienne version est encore servie.
+
 Servir le manifeste avec le type `application/manifest+json`. Rediriger la variante www vers le domaine canonique en conservant le chemin. Sur le sous-domaine du personnel, ajouter `X-Robots-Tag: noindex, nofollow`. Le fichier robots de la PWA autorise la lecture de cette directive. L’authentification reste indispensable.
 
 Après publication, GitHub Actions vérifie les URL publiques, leur langue, leur balise canonique et leurs liens entre versions à partir des réponses HTTP publiques. Pour relancer ce contrôle, exécuter `node apps/site/verify-build.mjs --published` depuis la racine du dépôt. Lorsque le contrôle passe, soumettre `https://ladenreesavoyarde.fr/sitemap.xml` aux consoles de recherche. Les coordonnées et les descriptions sont celles du site. Vérifier leur cohérence avec la fiche établissement.

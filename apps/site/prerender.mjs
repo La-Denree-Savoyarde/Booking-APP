@@ -1,5 +1,5 @@
 import { build } from 'vite'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
 await build({
@@ -15,6 +15,8 @@ const { phone, visitingAddress, pages, origin, head, render, snapshot, brand, fa
   await import('./node_modules/.prerender/render.mjs')
 const template = await readFile('dist/index.html', 'utf8')
 const data = process.env.PRERENDER_OFFLINE === '1' ? { updated: Date.now(), items: [] } : await snapshot()
+// Overwrite the old staff manifest on hosts where deployment only copies files.
+await copyFile('dist/site.webmanifest', 'dist/manifest.webmanifest')
 const urls = []
 async function save(path, lang, metadata, content, page) {
   const initial =

@@ -105,6 +105,7 @@ for (const { path, lang, fr, en, alternate } of variants) {
   }
 }
 assert.match(await read('cancel/index.html'), /noindex/)
+assert.deepEqual(JSON.parse(await read('manifest.webmanifest')), JSON.parse(await read('site.webmanifest')))
 assert((await read('robots.txt')).split(/\r?\n/).includes('Sitemap: ' + origin + '/sitemap.xml'))
 
 if (httpOrigin) {

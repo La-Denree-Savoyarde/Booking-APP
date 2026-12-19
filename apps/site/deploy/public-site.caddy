@@ -5,7 +5,7 @@ header {
 	Strict-Transport-Security "max-age=31536000"
 	X-Content-Type-Options "nosniff"
 	X-Frame-Options "SAMEORIGIN"
-	Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'"
+	Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://api.ladenreesavoyarde.fr/uploads/; connect-src 'self' https://api.ladenreesavoyarde.fr/api/v1/menu https://api.ladenreesavoyarde.fr/api/v1/schedule/status https://api.ladenreesavoyarde.fr/api/v1/bookings https://api.ladenreesavoyarde.fr/api/v1/bookings/; frame-src https://challenges.cloudflare.com https://www.google.com https://maps.google.com"
 	Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	Referrer-Policy "strict-origin-when-cross-origin"
 }
@@ -30,6 +30,7 @@ handle @markdown {
 redir /lieu "/#visit-title" 301
 redir /acces "/#visit-title" 301
 header /site.webmanifest Content-Type application/manifest+json
+header /manifest.webmanifest Content-Type application/manifest+json
 
 @cancel path /cancel/* /en/cancel/*
 handle @cancel {

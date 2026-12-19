@@ -1,3 +1,4 @@
+import { securityPolicy } from '../../scripts/securityPolicy.mjs'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, loadEnv } from 'vite'
 
@@ -14,5 +15,5 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-  plugins: [vue()],
+  plugins: [securityPolicy(mode, 'site'), vue()],
 }))

@@ -1,0 +1,9 @@
+# Import inside the staff host only. Keep its existing static file and SPA routing.
+header {
+	Strict-Transport-Security "max-age=31536000"
+	X-Content-Type-Options "nosniff"
+	X-Frame-Options "DENY"
+	Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.ladenreesavoyarde.fr/uploads/; connect-src 'self' https://api.ladenreesavoyarde.fr; frame-src 'none'"
+	Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	Referrer-Policy "no-referrer"
+}
