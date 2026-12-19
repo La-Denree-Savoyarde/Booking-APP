@@ -10,18 +10,38 @@ function phone(value?: string) {
   return (value ?? '').replace(/\D/g, '').replace(/^(?:0033|33)(?=\d{9}$)/, '0')
 }
 
+// Calendar rows are replaced on every successful read. Evicting a day releases its keys.
+function searchFields(row: Booking) {
+  return {
+    name: key(row.customer_name),
+    table: key(row.table_label ? 'Table ' + row.table_label : 'Sans table'),
+    phone: phone(row.customer_phone),
+    original: key(row.customer_phone ?? ''),
+  }
+}
+const index = new WeakMap<Booking, ReturnType<typeof searchFields>>()
+
+export function indexBooking(row: Booking) {
+  let fields = index.get(row)
+  if (!fields) {
+    fields = searchFields(row)
+    index.set(row, fields)
+  }
+  return fields
+}
+
 export function matchesBooking(query: string) {
   const needle = key(query)
-  const digits = phone(query)
-  return (row: Booking) =>
-    !needle ||
-    key(row.customer_name).includes(needle) ||
-    (row.table_label
-      ? key('Table ' + row.table_label).includes(needle)
-      : key('Sans table').includes(needle)) ||
-    (!!digits &&
-      /^\d+$/.test(needle) &&
-      (phone(row.customer_phone).includes(digits) || key(row.customer_phone ?? '').includes(needle)))
+  const digits = /^\d+$/.test(needle) ? phone(query) : ''
+  return (row: Booking) => {
+    if (!needle) return true
+    const fields = indexBooking(row)
+    return (
+      fields.name.includes(needle) ||
+      fields.table.includes(needle) ||
+      (!!digits && (fields.phone.includes(digits) || fields.original.includes(needle)))
+    )
+  }
 }
 
 // A match is a warning for the operator, never proof that this particular POST succeeded.

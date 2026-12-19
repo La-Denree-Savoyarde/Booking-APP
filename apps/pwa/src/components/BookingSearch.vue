@@ -46,10 +46,16 @@ async function toggle() {
   border: 1px solid var(--control-border);
   border-radius: var(--control-radius);
   width: min(9rem, 100%);
-  transition: width var(--motion-slide) var(--motion-ease);
 }
 .search.expanded {
   width: 100%;
+  animation: reveal-search var(--motion-slide) var(--motion-ease);
+}
+@keyframes reveal-search {
+  from {
+    transform: translateX(-6px);
+    opacity: 0.6;
+  }
 }
 .search:focus-within {
   border-color: var(--pine);

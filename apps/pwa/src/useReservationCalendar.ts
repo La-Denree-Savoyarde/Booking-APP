@@ -15,6 +15,7 @@ export function useReservationCalendar() {
   const failure = ref('')
   const failedDays = ref(new Set<string>())
   const loading = ref(false)
+  const dayLoading = ref(false)
   const revision = ref(0)
   const serviceMode = ref(false)
   const visible = ref(true)
@@ -35,7 +36,9 @@ export function useReservationCalendar() {
 
   let force = false
   function reload() {
-    force = true
+    // A user can refresh today's list while nearby days are still arriving.
+    if (loading.value) cache.invalidate(day.value)
+    else force = true
     revision.value++
   }
   watch(
@@ -45,14 +48,13 @@ export function useReservationCalendar() {
         cache.retain(
           serviceMode.value && visible.value && foreground.value && online.value ? [restaurantToday()] : [],
         )
-        loading.value = false
+        dayLoading.value = loading.value = false
         return
       }
       let active = true
       cleanup(() => {
         active = false
       })
-      cache.retain(dates.value)
       const fresh = force
       // Resolve the selected day first, then progressively fill the nearest dates.
       const index = dates.value.indexOf(day.value)
@@ -62,24 +64,36 @@ export function useReservationCalendar() {
         .sort((a, b) => a.distance - b.distance)
         .map(({ date }) => date)
       force = false
-      loading.value = true
+      // Reuse reads that are still a priority. Leave capacity for a newly selected date.
+      cache.retain(queue.slice(0, 4))
+      const selected = queue[0] === day.value ? queue.shift() : undefined
+      dayLoading.value = !!selected
+      loading.value = !!selected || queue.length > 0
       failure.value = ''
       failedDays.value.clear()
-      async function loadDays() {
-        while (active && queue.length) {
-          const date = queue.shift()!
-          try {
-            await cache.read(date, fresh)
-          } catch (cause) {
-            if (!active) return
-            failedDays.value.add(date)
-            failure.value = bookingError(cause)
-            if (cause instanceof Error && 'status' in cause && [401, 403, 429].includes(Number(cause.status)))
-              queue.length = 0
-          }
+      async function load(date: string) {
+        try {
+          await cache.read(date, fresh)
+        } catch (cause) {
+          if (!active) return
+          failedDays.value.add(date)
+          failure.value = bookingError(cause)
+          if (cause instanceof Error && 'status' in cause && [401, 403, 429].includes(Number(cause.status)))
+            queue.length = 0
         }
       }
-      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, loadDays))
+      async function fill() {
+        while (active && queue.length) await load(queue.shift()!)
+      }
+      // Give the selected request a head start. Rapid month changes discard the old queue.
+      const primary = selected
+        ? load(selected).then(() => {
+            if (active) dayLoading.value = false
+          })
+        : Promise.resolve()
+      if (queue.length) await new Promise<void>((resolve) => window.setTimeout(resolve, 45))
+      if (!active) return
+      await Promise.all([primary.then(fill), ...Array.from({ length: Math.min(3, queue.length) }, fill)])
       if (active) loading.value = false
     },
     { immediate: true },
@@ -131,6 +145,7 @@ export function useReservationCalendar() {
     failure,
     failedDays,
     loading,
+    dayLoading,
     revision,
     serviceMode,
     monthly,

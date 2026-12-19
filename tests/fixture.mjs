@@ -100,9 +100,10 @@ export const fixture = async (page, options = {}) => {
     }
     if (path === '/menu' || path === '/admin/menu') {
       if (path === '/admin/menu') state.menuReads = (state.menuReads ?? 0) + 1
+      if (state.menuReady) await state.menuReady
       if (state.breakMenu) return route.abort()
       if (state.delay) await new Promise((resolve) => setTimeout(resolve, state.delay))
-      const items = Array.from({ length: 52 }, (_, i) => ({
+      const items = Array.from({ length: state.dishCount ?? 52 }, (_, i) => ({
         id: String(i),
         title: 'Fondue ' + i,
         description: 'Au fromage',
@@ -139,8 +140,10 @@ export const fixture = async (page, options = {}) => {
       }
       const day = url.searchParams.get('date')
       state.reads.push(day)
+      if (state.delay) await new Promise((resolve) => setTimeout(resolve, state.delay))
       if (state.holdDay === day) await state.dayReady
       if (state.failDay === day) return route.abort()
+      if (state.bookingsForDay) return send({ bookings: state.bookingsForDay(day) })
       return send({
         bookings:
           state.extraBooking?.booking_date === day

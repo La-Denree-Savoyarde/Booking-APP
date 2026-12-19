@@ -28,21 +28,30 @@ export function useDishPhoto(busy: Ref<boolean>, error: Ref<string>) {
     horizontal.value = vertical.value = 50
   }
   const clamp = (n: number) => Math.max(0, Math.min(100, n))
-  let drag: { id: number; x: number; y: number; left: number; top: number } | undefined
+  let drag:
+    { id: number; x: number; y: number; left: number; top: number; width: number; height: number } | undefined
   function startDrag(e: PointerEvent) {
     if (!e.isPrimary || e.button !== 0 || busy.value) return
     const target = e.currentTarget as HTMLCanvasElement
     target.setPointerCapture(e.pointerId)
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: horizontal.value, top: vertical.value }
+    const { width, height } = target.getBoundingClientRect()
+    drag = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      left: horizontal.value,
+      top: vertical.value,
+      width,
+      height,
+    }
   }
   function pan(e: PointerEvent) {
     const f = frame.value
     if (!drag || drag.id !== e.pointerId || !f || busy.value) return
-    const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect()
     if (f.dx > 0)
-      horizontal.value = clamp(drag.left - ((e.clientX - drag.x) * 100 * f.width) / (rect.width * f.dx))
+      horizontal.value = clamp(drag.left - ((e.clientX - drag.x) * 100 * f.width) / (drag.width * f.dx))
     if (f.dy > 0)
-      vertical.value = clamp(drag.top - ((e.clientY - drag.y) * 100 * f.height) / (rect.height * f.dy))
+      vertical.value = clamp(drag.top - ((e.clientY - drag.y) * 100 * f.height) / (drag.height * f.dy))
   }
   function crop(preview?: HTMLCanvasElement) {
     const image = source.value
@@ -97,16 +106,19 @@ export function useDishPhoto(busy: Ref<boolean>, error: Ref<string>) {
     if (!file) return
     input.value = ''
     const id = ++generation
-    const url = URL.createObjectURL(file)
     photoBusy.value = true
     error.value = ''
     try {
-      const image = new Image()
-      image.src = url
-      await image.decode()
-      if (id !== generation) return
+      const image = await decodePhoto(file)
+      if (id !== generation) {
+        if ('close' in image) image.close()
+        return
+      }
       // Keep enough pixels for a 1200 px JPEG at maximum (3×) zoom.
-      const scale = Math.min(image.width / 3600, image.height / 2400)
+      const scale = Math.max(
+        Math.min(image.width / 3600, image.height / 2400),
+        Math.max(image.width, image.height) / 8192,
+      )
       let next: ImageBitmap | HTMLImageElement = image
       if (scale > 1 && typeof createImageBitmap === 'function') {
         next = await createImageBitmap(image, {
@@ -114,6 +126,7 @@ export function useDishPhoto(busy: Ref<boolean>, error: Ref<string>) {
           resizeHeight: Math.round(image.height / scale),
           resizeQuality: 'high',
         }).catch(() => image)
+        if (image !== next && 'close' in image) image.close()
       }
       if (id !== generation) {
         if ('close' in next) next.close()
@@ -125,7 +138,6 @@ export function useDishPhoto(busy: Ref<boolean>, error: Ref<string>) {
     } catch {
       if (id === generation) error.value = 'Photo illisible. Essayez une image JPEG ou PNG.'
     } finally {
-      URL.revokeObjectURL(url)
       if (id === generation) photoBusy.value = false
     }
   }
@@ -147,5 +159,21 @@ export function useDishPhoto(busy: Ref<boolean>, error: Ref<string>) {
     croppedJpeg,
     resetCrop,
     clearPhoto,
+  }
+}
+
+async function decodePhoto(file: File) {
+  if (typeof createImageBitmap === 'function') {
+    const bitmap = await createImageBitmap(file).catch(() => undefined)
+    if (bitmap) return bitmap
+  }
+  const url = URL.createObjectURL(file)
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    return image
+  } finally {
+    URL.revokeObjectURL(url)
   }
 }

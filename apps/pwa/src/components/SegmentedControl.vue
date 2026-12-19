@@ -1,35 +1,14 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onBeforeUnmount, onActivated } from 'vue'
-const props = defineProps<{ options: string[]; label: string }>()
+defineProps<{ options: string[]; label: string }>()
 const choice = defineModel<string>({ required: true })
-const track = ref<HTMLElement>()
-const marker = ref<{ width: string; height: string; transform: string }>()
-// Preserve fractional widths when the available space is split three ways.
-function measure() {
-  const container = track.value
-  const selected = container?.querySelector('button[aria-pressed="true"]')?.getBoundingClientRect()
-  if (!container || !selected?.width) return
-  const bounds = container.getBoundingClientRect()
-  const x = selected.left - bounds.left - container.clientLeft
-  const y = selected.top - bounds.top - container.clientTop
-  marker.value = {
-    width: selected.width + 'px',
-    height: selected.height + 'px',
-    transform: 'translate(' + x + 'px,' + y + 'px)',
-  }
-}
-const observer = new ResizeObserver(measure)
-onMounted(() => observer.observe(track.value!))
-onActivated(measure)
-onBeforeUnmount(() => observer.disconnect())
-watch([choice, () => props.options], measure, { flush: 'post' })
 </script>
 <template>
-  <div ref="track" class="segments" role="group" :aria-label="label">
-    <span v-if="marker" aria-hidden="true" :style="marker"></span>
+  <div class="segments" role="group" :aria-label="label">
+    <span aria-hidden="true" :style="{ '--selected': Math.max(0, options.indexOf(choice)) }"></span>
     <button
-      v-for="option in options"
+      v-for="(option, index) in options"
       :key="option"
+      :style="{ gridColumn: index + 1 }"
       type="button"
       :aria-pressed="option === choice"
       @click="choice = option"
@@ -42,8 +21,9 @@ watch([choice, () => props.options], measure, { flush: 'post' })
 .segments {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.125rem), 1fr));
-  gap: 4px;
+  grid-auto-columns: minmax(0, 1fr);
+  --gap: 4px;
+  gap: var(--gap);
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 15px;
@@ -51,9 +31,8 @@ watch([choice, () => props.options], measure, { flush: 'post' })
   margin-block: 14px;
 }
 .segments span {
-  position: absolute;
-  top: 0;
-  left: 0;
+  grid-area: 1 / 1;
+  transform: translateX(calc(var(--selected) * (100% + var(--gap))));
   border-radius: var(--control-radius);
   background: var(--pine);
   transition: transform var(--motion-slide) var(--motion-spring);
@@ -61,6 +40,7 @@ watch([choice, () => props.options], measure, { flush: 'post' })
 }
 .segments button {
   position: relative;
+  grid-row: 1;
   min-height: var(--control-height);
   border-radius: var(--control-radius);
   background: transparent;
@@ -74,7 +54,10 @@ watch([choice, () => props.options], measure, { flush: 'post' })
   color: white;
   font-weight: 700;
 }
-.segments:not(:has(span)) button[aria-pressed='true'] {
-  background: var(--pine);
+@media (prefers-reduced-motion: reduce) {
+  .segments span {
+    grid-column: calc(var(--selected) + 1);
+    transform: none;
+  }
 }
 </style>

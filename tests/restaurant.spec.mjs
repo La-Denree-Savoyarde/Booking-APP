@@ -348,6 +348,8 @@ test('calendar caching, service focus, partial network failure and session expir
   await page.getByRole('button', { name: 'Calendrier' }).click()
   await expect(page.locator('.service-entry')).toBeFocused()
   await expect(page.getByRole('button', { name: 'Actualiser', exact: true })).toBeEnabled()
+  // Expire the session after background reads so the explicit refresh triggers the 401.
+  await expect(page.locator('.date-grid')).toHaveAttribute('aria-busy', 'false')
   state.expired = true
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click({ timeout: 8000 })
   await expect(page.locator('h1')).toHaveText('Connexion')
@@ -989,6 +991,7 @@ test('only the saved day is reloaded after confirming a reservation', async ({ p
   await page.goto(panel)
   await expect(page.locator('.booking-list')).toContainText('Martin')
   await expect(page.getByRole('button', { name: 'Actualiser', exact: true })).toBeEnabled()
+  await expect(page.locator('.date-grid')).toHaveAttribute('aria-busy', 'false')
   state.reads.length = 0
   await page.locator('.booking-list button').click()
   await page.getByRole('button', { name: 'Confirmer', exact: true }).click()

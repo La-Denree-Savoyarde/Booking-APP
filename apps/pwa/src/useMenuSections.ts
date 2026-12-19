@@ -12,14 +12,28 @@ export function useMenuSections(items: Ref<MenuItem[] | undefined>) {
   const rubric = ref('')
   const search = ref('')
   const visibility = ref('all')
+  // Dish edits replace the object. Visibility changes keep the same text index.
+  const keys = new WeakMap<MenuItem, string>()
+  const indexed = computed(() =>
+    (items.value ?? []).map((item) => {
+      let text = keys.get(item)
+      if (text === undefined) {
+        text = normalizeSearch(item.title + ' ' + (item.description ?? ''))
+        keys.set(item, text)
+      }
+      return { item, text }
+    }),
+  )
   const filteredItems = computed(() => {
     const query = normalizeSearch(search.value.trim())
-    return (items.value ?? []).filter(
-      (item) =>
-        (visibility.value === 'all' || item.is_visible === (visibility.value === 'visible')) &&
-        (!rubric.value || (categoryOf(item) ?? 'À classer') === rubric.value) &&
-        normalizeSearch(item.title + ' ' + (item.description ?? '')).includes(query),
-    )
+    return indexed.value
+      .filter(
+        ({ item, text }) =>
+          (visibility.value === 'all' || item.is_visible === (visibility.value === 'visible')) &&
+          (!rubric.value || (categoryOf(item) ?? 'À classer') === rubric.value) &&
+          text.includes(query),
+      )
+      .map(({ item }) => item)
   })
 
   const groups = computed(() => groupMenu(filteredItems.value, sectionOptions.value, 'À classer'))

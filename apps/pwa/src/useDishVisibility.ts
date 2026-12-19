@@ -1,4 +1,4 @@
-import { ref, shallowReactive, type Ref } from 'vue'
+import { onScopeDispose, ref, shallowReactive, type Ref } from 'vue'
 import { UnconfirmedWrite } from './bookingApi'
 import { checkMenuItem, type createMenuApi, type MenuItem } from './menuApi'
 
@@ -6,6 +6,19 @@ export function useDishVisibility(api: ReturnType<typeof createMenuApi>, items: 
   const pending = shallowReactive(new Map<string, Promise<void>>())
   const failure = ref('')
   const confirmation = ref('')
+  let reading: ReturnType<typeof api.list> | undefined
+  let disposed = false
+  onScopeDispose(() => {
+    disposed = true
+  })
+
+  // Only share a GET that is still in flight. A later write always requires a fresh check.
+  function readForWrite() {
+    reading ??= api.list().finally(() => {
+      reading = undefined
+    })
+    return reading
+  }
 
   function reconcile(id: string, snapshot: MenuItem[]) {
     const list = items.value
@@ -21,7 +34,8 @@ export function useDishVisibility(api: ReturnType<typeof createMenuApi>, items: 
     const visible = !item.is_visible
     try {
       // PUT replaces the whole dish. Check for conflicts without replacing the displayed menu.
-      const snapshot = await api.list()
+      const snapshot = await readForWrite()
+      if (disposed) return
       let latest: MenuItem
       try {
         latest = checkMenuItem(item, snapshot.items)
@@ -35,7 +49,7 @@ export function useDishVisibility(api: ReturnType<typeof createMenuApi>, items: 
       item.is_visible = visible
       confirmation.value = `« ${item.title} » est maintenant ${visible ? 'visible' : 'masqué'} sur le site.`
     } catch (cause) {
-      if (cause instanceof UnconfirmedWrite) {
+      if (cause instanceof UnconfirmedWrite && !disposed) {
         // A lost response can follow a successful write. Read once and never replay the PUT.
         const snapshot = await api.list().catch(() => undefined)
         if (snapshot && reconcile(item.id, snapshot.items)?.is_visible === visible) return

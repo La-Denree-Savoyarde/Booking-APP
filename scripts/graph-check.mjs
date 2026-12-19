@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
 
@@ -62,7 +62,9 @@ export function checkMap(root, graph) {
   for (const [, path] of doc.matchAll(/\]\(([^)#]+)/g)) {
     assert(existsSync(join(root, path)), 'Lien introuvable · ' + path)
   }
-  const scenarios = readFileSync(join(root, 'tests/restaurant.spec.mjs'), 'utf8')
+  const scenarios = globSync('tests/*.spec.mjs', { cwd: root })
+    .map((file) => readFileSync(join(root, file), 'utf8'))
+    .join('\n')
   for (const [, filter] of doc.matchAll(/« ([^»]+) »/g)) {
     assert(scenarios.includes(filter), 'Scénario introuvable · ' + filter)
   }

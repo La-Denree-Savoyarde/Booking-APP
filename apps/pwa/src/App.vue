@@ -6,6 +6,7 @@ import AppIcon from './components/AppIcon.vue'
 import LoginAdmin from './views/LoginAdmin.vue'
 import { usePwa } from './usePwa'
 import { useStaffSession } from './useStaffSession'
+import { whenIdle } from './idle'
 
 const feedback = {
   delay: 150,
@@ -13,12 +14,14 @@ const feedback = {
   errorComponent: () =>
     h('p', { role: 'alert' }, 'Écran indisponible. Vérifiez votre connexion puis rouvrez cette rubrique.'),
 }
-const ReservationCalendar = defineAsyncComponent({
-  ...feedback,
-  loader: () => import('./views/ReservationCalendar.vue'),
-})
-const MenuAdmin = defineAsyncComponent({ ...feedback, loader: () => import('./views/MenuAdmin.vue') })
-const ScheduleAdmin = defineAsyncComponent({ ...feedback, loader: () => import('./views/ScheduleAdmin.vue') })
+const loaders = {
+  calendar: () => import('./views/ReservationCalendar.vue'),
+  menu: () => import('./views/MenuAdmin.vue'),
+  schedule: () => import('./views/ScheduleAdmin.vue'),
+}
+const ReservationCalendar = defineAsyncComponent({ ...feedback, loader: loaders.calendar })
+const MenuAdmin = defineAsyncComponent({ ...feedback, loader: loaders.menu })
+const ScheduleAdmin = defineAsyncComponent({ ...feedback, loader: loaders.schedule })
 
 const views = {
   calendar: 'Réservations',
@@ -64,6 +67,49 @@ const view = computed(() => {
   return navigation.value.includes(requested) ? requested : 'calendar'
 })
 const activeTab = computed(() => navigation.value.findIndex((id) => id === view.value))
+const scrollPositions = new Map<string, number>()
+watch(sessionKey, () => scrollPositions.clear(), { flush: 'sync' })
+watch(view, (current, previous) => {
+  if (current !== 'login' && previous !== 'login') scrollPositions.set(previous, window.scrollY)
+})
+
+// Warm only permitted view modules. No staff data is fetched by importing a component.
+const warmed = new Set<string>()
+watch(
+  [view, sessionKey, offline],
+  ([current, key, disconnected], _, cleanup) => {
+    if (!key || disconnected || current === 'login') return
+    const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })
+      .connection
+    if (network?.saveData || network?.effectiveType?.includes('2g')) return
+    const queue = navigation.value.filter((id) => id !== current && !warmed.has(id))
+    let cancelled = false
+    let cancel: (() => void) | undefined
+    function scheduleNext() {
+      const id = queue.shift()
+      if (!id || cancelled || document.hidden) return
+      cancel = whenIdle(async () => {
+        if (cancelled || document.hidden || offline.value) return
+        try {
+          await loaders[id]()
+          warmed.add(id)
+        } catch {
+          // The normal route loader handles an unavailable chunk on demand.
+          return
+        }
+        scheduleNext()
+      })
+    }
+    // Let the active route start first. Its module is already requested by Vue.
+    warmed.add(current)
+    scheduleNext()
+    cleanup(() => {
+      cancelled = true
+      cancel?.()
+    })
+  },
+  { flush: 'post' },
+)
 watch(
   [ready, view, () => route.name],
   () => {
@@ -78,7 +124,7 @@ watch(
   () => {
     showInstallHelp.value = false
     if (account.value) account.value.open = false
-    window.scrollTo(0, 0)
+    window.scrollTo(0, scrollPositions.get(view.value) ?? 0)
     const heading = page.value?.querySelector('h1') ?? page.value
     heading?.setAttribute('tabindex', '-1')
     heading?.focus({ preventScroll: true })

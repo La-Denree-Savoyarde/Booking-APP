@@ -113,10 +113,20 @@ export function useStaffSession(offline: Ref<boolean>, checkVersion: () => void)
     { flush: 'sync' },
   )
 
-  async function recheckSession() {
+  let rechecking: { session: Session; request: Promise<void> } | undefined
+  function recheckSession() {
     const current = session.value
     checkVersion()
     if (!current || authBusy.value || document.hidden || offline.value) return
+    if (rechecking?.session === current) return rechecking.request
+    const request = verifySession(current).finally(() => {
+      if (rechecking?.request === request) rechecking = undefined
+    })
+    rechecking = { session: current, request }
+    return request
+  }
+
+  async function verifySession(current: Session) {
     try {
       const active = await bookingApi.me()
       if (session.value === current && (active.user_id !== current.user_id || active.role !== current.role))

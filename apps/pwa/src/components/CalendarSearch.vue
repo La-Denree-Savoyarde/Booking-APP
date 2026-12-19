@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { formatDay } from '../../../../packages/shared/dates'
 import { matchesBooking } from '../bookingSearch'
 import type { DayCache } from '../dayCache'
@@ -10,17 +10,22 @@ import BookingSearch from './BookingSearch.vue'
 const props = defineProps<{ cache: DayCache; dates: string[]; failedDays: Set<string>; loading: boolean }>()
 defineEmits<{ select: [Booking] }>()
 const query = ref('')
+const batch = 30
+const limit = ref(batch)
+watch(query, () => {
+  limit.value = batch
+})
 const loaded = computed(
   () => props.dates.filter((date) => props.cache.entries.has(date) && !props.failedDays.has(date)).length,
 )
-const results = computed(() => {
-  const matches = matchesBooking(query.value)
-  return [...props.cache.entries.values()]
-    .flatMap((day) => day.rows.filter(matches))
+const chronological = computed(() =>
+  [...props.cache.entries.values()]
+    .flatMap((day) => day.rows)
     .sort(
       (a, b) => a.booking_date.localeCompare(b.booking_date) || a.service_time.localeCompare(b.service_time),
-    )
-})
+    ),
+)
+const results = computed(() => chronological.value.filter(matchesBooking(query.value)))
 </script>
 <template>
   <div class="calendar-search">
@@ -35,13 +40,22 @@ const results = computed(() => {
           }}</small
         >
       </p>
-      <button v-for="row in results" :key="row.id" type="button" @click="$emit('select', row)">
+      <button
+        v-for="row in results.slice(0, limit)"
+        :key="row.id"
+        v-memo="[row]"
+        type="button"
+        @click="$emit('select', row)"
+      >
         <span>{{ row.customer_name }} · {{ row.party_size }} pers.</span>
         <small
           >{{ formatDay(row.booking_date, { dateStyle: 'medium' }) }} · {{ row.service_time }} ·
           {{ row.table_label ? 'Table ' + row.table_label : 'Sans table' }} ·
           {{ statusLabels[row.status] }}</small
         >
+      </button>
+      <button v-if="results.length > limit" class="more" type="button" @click="limit += batch">
+        Afficher plus de résultats
       </button>
     </section>
   </div>
@@ -67,6 +81,11 @@ button {
   overflow-wrap: anywhere;
 }
 button span {
+  font-weight: 600;
+}
+.more {
+  color: var(--pine);
+  text-align: center;
   font-weight: 600;
 }
 </style>

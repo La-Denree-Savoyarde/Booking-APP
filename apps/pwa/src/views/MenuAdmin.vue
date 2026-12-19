@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import StaffButton from '../components/StaffButton.vue'
 import StaffDialog from '../components/StaffDialog.vue'
-import DishActions from '../components/DishActions.vue'
+import DishList from '../components/DishList.vue'
 import HoldDelete from '../components/HoldDelete.vue'
 import LoadingRows from '../../../../packages/shared/LoadingRows.vue'
-import { inject, computed, onActivated, onDeactivated, ref } from 'vue'
+import { inject, computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useDishPhoto } from '../useDishPhoto'
 import { useDishForm } from '../useDishForm'
 import { useDishVisibility } from '../useDishVisibility'
@@ -27,6 +27,11 @@ const formatPrice = new Intl.NumberFormat('fr-FR', { style: 'currency', currency
 
 const api = createMenuApi()
 const items = ref<MenuItem[]>()
+const menuTtl = 30_000
+let lastRead = 0
+let revision = 0
+let active = false
+const staleMenu = ref(false)
 const { pending, failure: visibilityError, confirmation, toggle } = useDishVisibility(api, items)
 const { customSections, sectionOptions, groups, rubric, visibility, search, uniqueSectionKey } =
   useMenuSections(items)
@@ -79,6 +84,8 @@ const groupItems = computed(() => {
 })
 const position = computed(() => groupItems.value.findIndex((i) => i.id === editingItem.value?.id))
 onDeactivated(() => {
+  active = false
+  revision++
   dialog.value?.close()
   sectionDialog.value?.close()
 })
@@ -105,10 +112,23 @@ function add() {
   category.value = sectionOptions.value.find(({ key }) => key === rubric.value)?.key ?? ''
   dialog.value?.showModal()
 }
-async function loadMenu() {
-  const menu = await api.list()
-  items.value = sortItems(menu.items)
+function applyMenu(menu: Awaited<ReturnType<typeof api.list>>) {
+  // Keep unchanged row identities so their images, actions and search keys can be reused.
+  const previous = new Map(items.value?.map((row) => [row.id, row]))
+  const rows = sortItems(menu.items).map((row) => {
+    const old = previous.get(row.id)
+    return old && sameDish(row, old) && row.photo_url === old.photo_url ? old : row
+  })
+  if (!items.value || rows.length !== items.value.length || rows.some((row, i) => row !== items.value?.[i])) {
+    items.value = rows
+  }
   customSections.value = menu.sections
+  lastRead = Date.now()
+  staleMenu.value = false
+}
+
+async function loadMenu() {
+  applyMenu(await api.list())
 }
 
 async function verifyItem(item: MenuItem) {
@@ -193,6 +213,7 @@ function removeItem(item: MenuItem) {
 
 async function run(action: () => Promise<void>) {
   if (busy.value) return
+  revision++
   error.value = ''
   notice.value = ''
   busy.value = true
@@ -207,12 +228,30 @@ async function run(action: () => Promise<void>) {
   }
 }
 
-onActivated(() => {
-  if (pending.size) return
-  void run(async () => {
-    await loadMenu()
+async function resumeMenu() {
+  if (!active || offline.value || pending.size || busy.value) return
+  if (!items.value) return run(loadMenu)
+  if (Date.now() - lastRead < menuTtl && !staleMenu.value) return
+  // A later edit or action takes precedence over this background read.
+  const request = ++revision
+  try {
+    const menu = await api.list()
+    if (request !== revision) return
+    applyMenu(menu)
     if (previewOpen.value) await loadPreview()
-  })
+  } catch {
+    if (request === revision) staleMenu.value = true
+  }
+}
+onActivated(() => {
+  active = true
+  void resumeMenu()
+})
+watch(offline, (disconnected) => {
+  if (disconnected) {
+    revision++
+    lastRead = 0
+  } else void resumeMenu()
 })
 
 let previewRequest = 0
@@ -330,7 +369,9 @@ function saveItem() {
 
 async function changeVisibility(item: MenuItem) {
   if (busy.value || offline.value || pending.has(item.id)) return
+  revision++
   await toggle(item)
+  if (visibilityError.value) staleMenu.value = true
   if (previewOpen.value && !pending.size && !busy.value) await loadPreview()
 }
 </script>
@@ -346,6 +387,9 @@ async function changeVisibility(item: MenuItem) {
       {{ items.filter((i) => i.is_visible).length }} sur {{ items.length }} visibles sur le site
     </p>
     <p v-if="busy" role="status">Chargement…</p>
+    <p v-if="staleMenu && !visibilityError && !busy" role="status" class="warning">
+      Carte en mémoire. Actualisez pour vérifier les dernières modifications.
+    </p>
     <LoadingRows v-if="busy && !items" />
     <p v-if="notice" class="note" role="status">{{ notice }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -405,55 +449,17 @@ async function changeVisibility(item: MenuItem) {
     <section v-for="group in groups" :key="group.id">
       <h3>{{ group.name }}</h3>
       <small v-if="!group.category">Touchez un plat pour choisir sa rubrique.</small>
-      <div class="box">
-        <div
-          v-for="(item, index) in group.dishes"
-          :key="item.id"
-          class="row line"
-          :class="{ saving: pending.has(item.id) }"
-        >
-          <button
-            class="plain row grow dish"
-            :disabled="busy || offline || pending.has(item.id)"
-            :aria-label="'Modifier ' + item.title"
-            @click="editItem(item)"
-          >
-            <img
-              v-if="publishedPhoto(item)"
-              :src="publishedPhoto(item)"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <span v-else class="placeholder"><AppIcon name="image-plus" /></span>
-            <span class="grow"
-              >{{ item.title }}<small>{{ item.description }}</small
-              >{{ formatPrice.format(item.price_cents / 100) }}</span
-            >
-          </button>
-          <button
-            class="plain toggle"
-            role="switch"
-            :aria-label="'Afficher ' + item.title + ' sur le site'"
-            :aria-checked="pending.has(item.id) ? !item.is_visible : item.is_visible"
-            :aria-busy="pending.has(item.id) || undefined"
-            :aria-disabled="pending.has(item.id) || undefined"
-            :disabled="busy || offline"
-            @click="changeVisibility(item)"
-          >
-            <span></span>{{ pending.has(item.id) ? 'Envoi…' : item.is_visible ? 'Visible' : 'Masqué' }}
-          </button>
-          <DishActions
-            :name="item.title"
-            :disabled="busy || offline || pending.has(item.id)"
-            :can-raise="!!group.category && canReorder && index > 0"
-            :can-lower="!!group.category && canReorder && index < group.dishes.length - 1"
-            @edit="editItem(item)"
-            @move="move(item, $event)"
-            @remove="reviewDeletion(item)"
-          />
-        </div>
-      </div>
+      <DishList
+        :dishes="group.dishes"
+        :pending="pending"
+        :can-reorder="!!group.category && canReorder"
+        :disabled="busy || offline"
+        :format-price="formatPrice"
+        @edit="editItem"
+        @toggle="changeVisibility"
+        @move="move"
+        @remove="reviewDeletion"
+      />
     </section>
     <StaffDialog ref="sectionDialog" title-id="section-title" title="Nouvelle rubrique" :busy="busy">
       <form @submit.prevent="saveSection">
@@ -602,48 +608,6 @@ async function changeVisibility(item: MenuItem) {
     grid-column: 1 / -1;
   }
 }
-.admin .line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 4.5rem var(--control-height);
-  column-gap: 4px;
-}
-.admin .dish {
-  padding: 0;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 380px) {
-  .admin .line {
-    padding-inline: 6px;
-  }
-  .admin .dish {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .admin .dish .grow {
-    min-width: min(100%, 5rem);
-  }
-}
-.dish img,
-.placeholder {
-  flex: none;
-  width: 54px;
-  height: 58px;
-  object-fit: cover;
-  border-radius: 10px;
-  background: var(--mint);
-  display: grid;
-  place-items: center;
-}
-.admin .toggle {
-  /* Keep the same row height for Visible, Envoi… and Masqué across system fonts. */
-  padding-inline: 0;
-  white-space: nowrap;
-  font-size: 0.8rem;
-}
-.admin .line.saving button {
-  cursor: progress;
-  opacity: 1;
-}
 .visibility-status {
   position: absolute;
   width: 1px;
@@ -667,38 +631,6 @@ async function changeVisibility(item: MenuItem) {
 .visibility-error button {
   flex: none;
   width: var(--control-height);
-}
-.toggle span {
-  display: block;
-  width: 44px;
-  padding: 3px;
-  border-radius: 20px;
-  background: #657872;
-  margin: 0 auto 0.25rem;
-  transition: background var(--motion-fast);
-}
-.toggle span::before {
-  content: '';
-  display: block;
-  width: 19px;
-  height: 19px;
-  background: white;
-  border-radius: 100%;
-  transition: transform var(--motion-slide) var(--motion-spring);
-}
-.toggle:active span::before {
-  transform: scaleX(1.28) scaleY(0.88);
-  transform-origin: left;
-}
-.toggle[aria-checked='true'] span {
-  background: #13765d;
-}
-.toggle[aria-checked='true'] span::before {
-  transform: translateX(19px);
-}
-.toggle[aria-checked='true']:active span::before {
-  transform-origin: right;
-  transform: translateX(19px) scaleX(1.28) scaleY(0.88);
 }
 .preview {
   display: block;

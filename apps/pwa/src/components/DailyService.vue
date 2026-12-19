@@ -197,7 +197,7 @@ onBeforeUnmount(() => {
     <p v-if="hasBookings && !matches.length" role="status">
       Aucune réservation ne correspond à votre recherche.
     </p>
-    <section v-for="{ title, bookings } in matches" :key="title">
+    <section v-for="{ title, bookings } in matches" :key="title" v-memo="[bookings, byTable]">
       <h2>{{ title }}</h2>
       <div class="service-list">
         <button v-for="row in bookings" :key="row.id" type="button" @click="form?.open(row)">

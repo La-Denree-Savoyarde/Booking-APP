@@ -1,4 +1,5 @@
 import { isActive } from './reservationSummary'
+import { indexBooking } from './bookingSearch'
 import { shallowReactive } from 'vue'
 import { reservationsApi, type Booking } from './reservations'
 
@@ -22,6 +23,7 @@ export function createDayCache() {
       .list(date, controller.signal)
       .then(({ bookings }) => {
         if (controller.signal.aborted) return
+        bookings?.forEach(indexBooking)
         entries.delete(date)
         entries.set(date, {
           rows: bookings ?? [],

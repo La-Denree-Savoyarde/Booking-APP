@@ -4,7 +4,23 @@
 
 **No backend rollout is required.** Both clients keep the existing `/api/v1` routes, request bodies, response formats and authentication. This release adds no migrations, secrets or deployment steps. Local checks used simulated HTTP responses. The deployed API still needs independent verification.
 
-## Android PWA changes since `495f607`
+## Android PWA performance changes since `75113ee`
+
+### What to expect in API logs
+
+The staff app changes when it reads data. All paths below are relative to `/api/v1`. The timing rules apply independently to the menu, the calendar and the session.
+
+| Staff action | Expected traffic |
+| --- | --- |
+| Return to Carte with a fresh list | For 30 seconds after the last successful full list load, the PWA normally reuses that list. A session check may still issue `GET /auth/me`. |
+| Return to Carte with an older list or retry after a failed refresh | The PWA displays the existing list and issues `GET /admin/menu` in the background when online and idle. An explicit refresh reads the list even within 30 seconds. |
+| Switch two dishes while a validation read is pending | Expect one shared `GET /admin/menu` and up to two separate `PUT /admin/menu/{id}` requests. Each dish must pass its own conflict check. A read for display cannot authorize a write. |
+| Switch tabs while the session is being checked | Concurrent checks for the same session share the pending `GET /auth/me`. A later check can issue another request as soon as the first one completes. |
+| Open an uncached month | The selected date gets the first `GET /staff/bookings?date=YYYY-MM-DD`. The client schedules nearby dates after a 45 ms head start, with up to four concurrent reads in total. A full uncached month still takes 28–31 successful day reads. |
+| Change dates or refresh during a background load | The calendar can cancel reads for dates that lose priority. Manual refresh during loading invalidates the selected day. Once loading finishes, manual refresh requests the entire displayed period again. |
+| Type a search or show more matches | No search endpoint is called. The PWA indexes names, phone numbers, tables and dish text locally. Calendar search renders 30 matches at a time. Previously queued day reads may still arrive while the user types. |
+
+The 30-second menu window applies to navigation. A change from another device can remain invisible until the next refresh. There is no periodic menu poll. For bookings, the [day cache](../apps/pwa/src/dayCache.ts) retains at most 93 days and treats a successful read as fresh for 60 seconds. A booking write invalidates the affected date. In the [calendar loader](../apps/pwa/src/useReservationCalendar.ts), HTTP 401, 403 or 429 stops the remaining queue for that load. Requests that already started can still reach the API.
 
 ### Dish visibility and expected API traffic
 
@@ -16,7 +32,7 @@ The switch still needs a fresh menu read because the existing endpoint accepts a
 | --- | --- |
 | Hide a dish | One `GET /admin/menu` followed by one `PUT /admin/menu/{id}`. A valid reply for the same ID with the requested `is_visible` value updates that row. |
 | Tap the same switch again during a save | The pending operation absorbs repeated taps. No second write is sent. |
-| Toggle two different dishes quickly | Two independent GET/PUT pairs can overlap and finish in either order. Operations that reload or reorder the list wait for pending saves to finish. |
+| Toggle a second dish after the validation GET completes | The next switch requires a new GET even while the first PUT is pending. Operations that reload or reorder the list wait for pending saves. |
 | Another editor changed the price, text, photo, rank, section or visibility, or removed the dish | The initial GET detects the conflict. The PWA updates or removes the affected row, warns the operator and skips the PUT. |
 | The initial read fails or the server refuses the write | The switch returns to its last known state. A failed initial read sends no PUT. The normal session expiry flow still applies to HTTP 401. |
 | The PUT response is lost, returns HTTP 5xx, fails dish validation or reports an unexpected visibility value | The PWA makes one additional `GET /admin/menu` and never replays the PUT automatically. It uses the returned row if available. If the read fails, it keeps the last known state and warns the operator. A reply with a different dish ID raises a separate error and asks for a refresh. |
@@ -38,11 +54,21 @@ Return the saved dish object with `"id": "dish-7"` and the saved fields. A bare 
 
 **Concurrency limit.** The read and write are separate requests. An edit committed between them can still race with the PUT. A future conditional write or a visibility-only endpoint could address this. Neither is required for this release.
 
-### Navigation and touch feedback
+### Navigation, photos and rendering
+
+The PWA keeps tab positions, filters and searches in memory for the staff session. A later menu action takes precedence over a delayed background response. A failed refresh leaves the previous list in place with a warning. The [dish list](../apps/pwa/src/components/DishList.vue) reuses unchanged rows so one pending switch leaves the other buttons responsive.
+
+The app preloads permitted view code during idle time without requesting staff data. It skips this work while offline, when the browser reports data saver mode or a 2G connection, and while the document is hidden. Changing account or role discards the old staff views.
+
+Large photos still use the original URL on first load. The [thumbnail component](../apps/pwa/src/components/DishThumbnail.vue) draws a 162 × 174 px copy in memory for photos whose longest edge exceeds 384 px. Filtering the list can reuse it without another download. Editing and public preview keep the original URL. The [crop tool](../apps/pwa/src/useDishPhoto.ts) reduces oversized images locally when supported. Uploads keep the same multipart field and JPEG format.
 
 The bottom navigation now slides one green highlight between the existing routes, using the same timing as the service selector. It follows the two employee tabs or three admin tabs. The PWA suppresses the native blue touch highlight and keeps keyboard focus and reduced-motion behavior. These changes add no API requests or permissions.
 
 ### Staging checks for the backend developer
+
+Use the [mobile performance scenarios](../tests/performance.spec.mjs) for automated coverage with local fixtures. For staging, delay a nearby day in a month view and verify that the selected day can be used before the grid finishes. Switch months while reads are pending. Confirm that late results do not replace the new selection. Check that typing a guest name adds no requests and that a session change clears cached staff views.
+
+Open the menu, scroll to a dish, switch to hours and return within 30 seconds. Expect the same scroll position, usable controls, and no new list read. Repeat after 30 seconds with a delayed list read. Change a dish while it is pending and let the old list arrive last. The confirmed switch must keep its new state. Fail a background read and verify that the cached list remains usable and manual refresh clears the warning.
 
 Use disposable dishes in an isolated environment. Delay the first PUT, tap its switch twice, then change a second dish. Confirm one write per ID, stable scroll position and correct final values after a refresh. Next, save a price change from another session before tapping the first switch. Verify that no stale PUT overwrites the new price. Finally, commit a PUT and drop its response. Verify one follow-up GET and no duplicate write.
 
@@ -275,11 +301,14 @@ try { pnpm build } finally { Remove-Item Env:PRERENDER_OFFLINE }
 pnpm test:e2e
 ```
 
-Local verification passed 36 unit tests, both application builds and 12 generated page checks. A full Playwright run passed 151 cases across Chromium, Firefox and WebKit. The offline cache inspection runs only on Chromium, accounting for two skips. These runs used [simulated responses](../tests/fixture.mjs). The Android layout was reviewed with Pixel 7 emulation. A physical Android device still needs a smoke test.
+Local verification passed 36 unit tests, both application builds and 12 generated page checks. A full Playwright run passed 175 cases across Chromium, Firefox and WebKit. The offline cache inspection runs only on Chromium, accounting for two skips. These runs used [simulated responses](../tests/fixture.mjs). The search stress test covers 200 dishes and 700 reservations with 300 ms of added latency on menu and day reads. Chromium also uses 4× CPU throttling for this case. A physical Android device still needs a smoke test.
+
+In a local Chromium comparison against `75113ee`, the median time from touching the menu tab to the frame after switches became enabled fell from 343 ms to 22 ms. Both builds used Pixel 7 emulation, 52 dishes with photo fixtures, 300 ms of added latency per API call, five trials each and a warm return from hours within 30 seconds. The new build restored the original scroll offset on all five returns and sent zero additional menu reads. This measurement excludes first load and the time to confirm a PUT.
 
 For targeted regression checks, see [service and search tests](../apps/pwa/tests/service.test.mjs), [multi-tab updates](../tests/pwa-update.spec.mjs) and the [browser scenarios](../tests/restaurant.spec.mjs). After the offline build, run the relevant group.
 
 ```powershell
+pnpm exec playwright test tests/performance.spec.mjs
 pnpm exec playwright test -g "staff touch controls|visibility rolls back|motion preferences|stale menu edit|employee cannot"
 pnpm exec playwright test -g "lost phone response|calendar search|calendar skeleton|service overview|dish actions|motion preferences|background checks"
 ```

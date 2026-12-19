@@ -27,6 +27,7 @@ const {
   failure,
   failedDays,
   loading,
+  dayLoading,
   revision,
   serviceMode,
   monthly,
@@ -115,16 +116,19 @@ const days = computed(() =>
 )
 const calendarDays = computed(() =>
   days.value.map(({ date, spoken, closed }) => {
-    const booked = cache.entries.get(date)?.hasActive ?? false
+    const entry = cache.entries.get(date)
+    const booked = entry?.hasActive ?? false
+    const waiting = !entry && loading.value && !failedDays.value.has(date)
     const description = [
       spoken,
       booked ? 'Réservations' : '',
+      waiting ? 'Lecture en cours' : '',
       closed ? 'Fermé' : '',
       failedDays.value.has(date) ? 'Lecture impossible' : '',
     ]
       .filter(Boolean)
       .join(' · ')
-    return { date, description, closed, booked }
+    return { date, description, closed, booked, waiting }
   }),
 )
 
@@ -191,8 +195,8 @@ onDeactivated(() => dateDialog.value?.close())
   <section v-else class="booking-view" aria-label="Calendrier des réservations">
     <header class="bar title">
       <h1>Réservations</h1>
-      <button type="button" :disabled="loading || !online" @click="reload">
-        {{ loading ? 'Chargement…' : 'Actualiser' }}
+      <button type="button" :disabled="dayLoading || !online" @click="reload">
+        {{ dayLoading ? 'Chargement…' : 'Actualiser' }}
       </button>
       <StaffButton
         v-if="!readOnly"
@@ -266,14 +270,15 @@ onDeactivated(() => dateDialog.value?.close())
           <AppIcon :name="monthly ? 'calendar-days' : 'calendar-range'" />{{ monthly ? 'Semaine' : 'Mois' }}
         </button>
       </div>
-      <div @keydown="calendarKeys" class="date-grid" :class="monthly ? 'month' : 'week'">
+      <div @keydown="calendarKeys" class="date-grid" :aria-busy="loading" :class="monthly ? 'month' : 'week'">
         <template v-if="monthly">
           <small v-for="weekdayName in weekdays" :key="weekdayName">{{ weekdayName }}</small>
           <span v-for="index in weekday(firstOfMonth)" :key="'blank-' + index" aria-hidden="true"></span>
         </template>
         <button
-          v-for="({ date, description, booked, closed }, index) in calendarDays"
+          v-for="({ date, description, booked, closed, waiting }, index) in calendarDays"
           :key="date"
+          v-memo="[description, date === day, date === today, monthly]"
           data-day
           type="button"
           :class="{ bubble: monthly, selected: date === day, today: date === today }"
@@ -284,6 +289,7 @@ onDeactivated(() => dateDialog.value?.close())
           <small v-if="!monthly" aria-hidden="true">{{ weekdays[index] }}</small>
           {{ Number(date.slice(8)) }}
           <span class="markers" aria-hidden="true">
+            <i v-if="waiting" class="reading"></i>
             <i v-if="booked" class="dot"></i>
             <i v-if="closed" class="diamond"></i>
           </span>
@@ -332,7 +338,12 @@ onDeactivated(() => dateDialog.value?.close())
       </button>
     </div>
     <p v-if="notice" class="notice" role="status"><BookingFeedback />{{ notice }}</p>
-    <section v-for="group in groups" :key="group.title" :aria-label="'Service ' + group.title">
+    <section
+      v-for="group in groups"
+      :key="group.title"
+      v-memo="[group]"
+      :aria-label="'Service ' + group.title"
+    >
       <h3>{{ group.title }}</h3>
       <div class="booking-list">
         <button
@@ -553,11 +564,18 @@ button {
   height: 6px;
 }
 .dot,
+.reading,
 .diamond {
   width: 5px;
   height: 5px;
   background: #13876b;
   border-radius: 50%;
+}
+.reading {
+  border-radius: 50%;
+  background: transparent;
+  border: 1px solid currentColor;
+  opacity: 0.55;
 }
 .diamond {
   background: #b96811;

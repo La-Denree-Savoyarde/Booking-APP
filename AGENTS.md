@@ -23,18 +23,25 @@ flowchart LR
   dishes --> order["shared/menuOrder.ts"]
 
   pwa["PWA · main.ts"] --> shell["App.vue"]
+  shell --> idle["idle.ts"]
   shell --> menu["MenuAdmin.vue"]
+  menu --> sections["useMenuSections.ts"]
+  menu --> photos["useDishPhoto.ts"]
+  menu --> dishList["DishList.vue"]
+  dishList --> thumbnails["DishThumbnail.vue"]
+  thumbnails --> idle
   menu --> visibility["useDishVisibility.ts"]
   visibility --> dishApi["pwa/src/menuApi.ts"]
   menu --> form["useDishForm.ts"]
   form --> order
   menu --> order
-  menu --> actions["DishActions.vue"]
+  dishList --> actions["DishActions.vue"]
   menu --> deletion["HoldDelete.vue"]
   menu --> loading["shared/LoadingRows.vue"]
   dishes --> loading
   shell --> calendar["ReservationCalendar.vue"]
   calendar --> calendarState["useReservationCalendar.ts"]
+  calendarState --> days["dayCache.ts"]
   calendarState --> clock
   calendar --> staffApi["pwa/src/reservations.ts"]
   calendar --> lookup["CalendarSearch.vue"]
@@ -45,6 +52,7 @@ flowchart LR
   service --> search["BookingSearch.vue"]
   lookup --> search
   lookup --> matching["bookingSearch.ts"]
+  days --> matching
   service --> matching
   calendar --> manual["ManualReservationForm.vue"]
   manual --> matching
@@ -83,6 +91,10 @@ Les vues sont dans `src/views/`, les composants dans `src/components/` et les mo
 
 ## Parcours transversaux
 
+- Sur Android, [App](apps/pwa/src/App.vue) mémorise le défilement par onglet pendant la session. [idle](apps/pwa/src/idle.ts) permet de préparer les écrans autorisés et les [miniatures](apps/pwa/src/components/DishThumbnail.vue) quand le navigateur est disponible. La fiche du plat conserve la photo d’origine. Tester « idle preload » et « large dish images ».
+- Au retour sur [Carte](apps/pwa/src/views/MenuAdmin.vue), les plats restent utilisables. Si la dernière lecture date d’au moins 30 secondes, la PWA vérifie les changements en arrière-plan. La [liste](apps/pwa/src/components/DishList.vue) réutilise les lignes inchangées. Les interrupteurs peuvent partager une vérification encore en cours. Chaque plat conserve son propre enregistrement. Tester « menu returns », « concurrent dish switches », « tab switches keep filters » et « a late menu refresh ».
+- Le [calendrier](apps/pwa/src/useReservationCalendar.ts) demande d’abord le jour choisi et limite les lectures à quatre en parallèle. Le [cache par jour](apps/pwa/src/dayCache.ts) prépare les [clés de recherche](apps/pwa/src/bookingSearch.ts). Les [plats](apps/pwa/src/useMenuSections.ts) ont leur propre index. Tester « selected day is usable » et « mobile search bounds ».
+
 - Le [calendrier](apps/pwa/src/views/ReservationCalendar.vue) regroupe les heures publiées et déjà réservées en Journée, Midi et Soir selon [isEveningSitting](apps/pwa/src/schedule.ts). Le choix de l’heure reste disponible pour un service à plusieurs créneaux. Tester « calendar skeleton ».
 - La [recherche du calendrier](apps/pwa/src/components/CalendarSearch.vue) parcourt uniquement les jours déjà en mémoire pour la session. Le [mode service](apps/pwa/src/components/DailyService.vue) reste limité au jour de Paris. Les deux écrans utilisent la [recherche extensible](apps/pwa/src/components/BookingSearch.vue) et le [sélecteur](apps/pwa/src/components/SegmentedControl.vue). Le [regroupement par table](apps/pwa/src/serviceOverview.ts) garde les réservations sans table. Tests [service](apps/pwa/tests/service.test.mjs), « calendar search » et « service overview ».
 - La [saisie au téléphone](apps/pwa/src/components/ManualReservationForm.vue) vérifie le jour soumis après une création incertaine. La [comparaison](apps/pwa/src/bookingSearch.ts) signale les correspondances possibles. Aucun renvoi automatique. Tester « a lost phone response ».
@@ -99,5 +111,6 @@ Depuis la racine du dépôt front, avec Node 24 et les dépendances installées.
 - `node scripts/graph.mjs --json` donne le graphe complet des imports locaux des deux `src/`, de `packages/shared/` et de `apps/site/render.mjs`, types inclus. Les événements, les injections Vue, les ressources générées et les tests restent hors graphe.
 - `node --test apps/pwa/tests/bookings.test.mjs` lance un fichier ciblé. `pnpm check` lance ESLint, Knip, Prettier, les contrôles TypeScript, la vérification de cette carte et les tests unitaires.
 - `pnpm check:graph` vérifie les flèches, les chemins, les tests cités et les cycles entre modules à l’exécution. Il compile aussi les modèles Vue pour valider les expressions des boutons. Les imports de types restent visibles dans le graphe complet.
+- `pnpm exec playwright test tests/performance.spec.mjs` lance les [scénarios mobiles](tests/performance.spec.mjs) après le build. Le cas de charge simule 200 plats, 700 réservations, 300 ms de délai et un processeur ralenti quatre fois sous Chromium.
 - Pour les cas limites, cible « an open booking expires », « a phone booking », « completed reservations », « a service refresh removes », « a failed calendar day » ou « the staff preview matches ». Le test unitaire [graph](apps/pwa/tests/graph.test.mjs) vérifie la détection des cycles.
 - Après un [build hors ligne](README.md#vérifier-le-front-sans-joindre-lapi), `pnpm exec playwright test --project=chromium -g "calendar caching"` cible un parcours. Les [scénarios](tests/restaurant.spec.mjs) utilisent [des réponses simulées](tests/fixture.mjs). `pnpm test:e2e` lance la suite complète.
